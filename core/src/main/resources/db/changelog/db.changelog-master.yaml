@@ -21,3 +21,6 @@ databaseChangeLog:
   - include:
       file: changes/007-documents.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/008-outbox.yaml
+      relativeToChangelogFile: true
