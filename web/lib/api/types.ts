@@ -27,6 +27,9 @@ export type Session = {
   accessToken?: string
   tokenType?: string
   expiresAt?: string
+  /** Only when a sign-in starts or is refreshed; switching tenant keeps the current one. */
+  refreshToken?: string
+  refreshTokenExpiresAt?: string
   user: User
   tenant?: TenantMembership
   tenants: TenantMembership[]

@@ -18,10 +18,17 @@ and gateway). Settings, in `web/.env.local` or the environment:
 
 ## How sign-in works
 
-- Server actions call the API and keep its token in an `httpOnly`, `SameSite=Lax` cookie that
-  expires with the token. Page scripts never see the token, and the browser never calls the API
-  directly.
-- `proxy.ts` sends signed-out visitors to `/sign-in` (and back afterwards), using the cookie alone.
+- Server actions call the API and keep its tokens in `httpOnly`, `SameSite=Lax` cookies:
+  `atlas_session` holds the 15-minute access token and `atlas_refresh` the refresh token. Page
+  scripts never see either, and the browser never calls the API directly.
+- `proxy.ts` refreshes before a request when the access token is missing or about to expire, so
+  pages always render with a valid token; Next.js hands the new cookies to the page rendering
+  that same request. Each refresh token works once (the API ends the sign-in if one is reused),
+  lapses after 7 days unused, and a sign-in lasts at most 30 days.
+- `proxy.ts` also sends signed-out visitors to `/sign-in` (and back afterwards), from the cookies
+  alone.
+- Signing out (or leaving a workspace) ends the sign-in on the API too, so a copied refresh token
+  stops working.
 - Pages call `getSession()` / `requireSession()` (`lib/auth/session.ts`), which check the token
   with the API once per request, so a removed member or a changed role shows up at once.
 - The UI hides what the session's permissions don't allow, but the API checks every request.

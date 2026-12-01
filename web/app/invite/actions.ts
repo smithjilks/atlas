@@ -7,7 +7,7 @@ import { z } from "zod"
 import { api } from "@/lib/api/client"
 import { ApiError } from "@/lib/api/errors"
 import type { Session } from "@/lib/api/types"
-import { storeToken } from "@/lib/auth/session-cookie"
+import { storeSession } from "@/lib/auth/session-cookie"
 import { formValues, invalid, type FormState } from "@/lib/forms"
 
 const token = z.string().min(1).max(200)
@@ -22,7 +22,7 @@ export async function acceptInvitation(
       method: "POST",
       body: { token: token.parse(formData.get("token")) },
     })
-    await storeToken(session.accessToken!, session.expiresAt)
+    await storeSession(session)
   } catch (error) {
     if (
       error instanceof ApiError &&
@@ -78,7 +78,7 @@ export async function signUpWithInvitation(
       },
       anonymous: true,
     })
-    await storeToken(session.accessToken!, session.expiresAt)
+    await storeSession(session)
   } catch (error) {
     if (error instanceof ApiError && error.status === 409 && !error.reason) {
       return {

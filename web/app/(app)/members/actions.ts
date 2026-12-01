@@ -7,7 +7,7 @@ import { z } from "zod"
 import { attempt } from "@/lib/actions"
 import { api } from "@/lib/api/client"
 import { ApiError } from "@/lib/api/errors"
-import { clearToken } from "@/lib/auth/session-cookie"
+import { endSession } from "@/lib/auth/session-cookie"
 
 const role = z.enum(["ADMIN", "EDITOR", "MEMBER"])
 
@@ -43,6 +43,6 @@ export async function leaveWorkspace(workspaceName: string) {
     }
     throw error
   }
-  await clearToken()
+  await endSession()
   redirect(`/sign-in?left=${encodeURIComponent(workspaceName.slice(0, 100))}`)
 }

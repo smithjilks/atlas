@@ -6,7 +6,7 @@ import { api } from "@/lib/api/client"
 import { ApiError } from "@/lib/api/errors"
 import type { Session } from "@/lib/api/types"
 import { signInSchema, signUpSchema } from "@/lib/auth/schemas"
-import { clearToken, storeToken } from "@/lib/auth/session-cookie"
+import { endSession, storeSession } from "@/lib/auth/session-cookie"
 import {
   formValues,
   invalid,
@@ -29,7 +29,7 @@ export async function signIn(
       body: parsed.data,
       anonymous: true,
     })
-    await storeToken(session.accessToken!, session.expiresAt)
+    await storeSession(session)
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return {
@@ -58,7 +58,7 @@ export async function signUp(
       body: parsed.data,
       anonymous: true,
     })
-    await storeToken(session.accessToken!, session.expiresAt)
+    await storeSession(session)
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       return {
@@ -81,7 +81,7 @@ export async function signUp(
 
 /** Signs out; a form may pass `next` to come back somewhere after signing in again. */
 export async function signOut(formData?: FormData) {
-  await clearToken()
+  await endSession()
   const next = safeReturnPath(formData?.get("next"))
   redirect(
     next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`

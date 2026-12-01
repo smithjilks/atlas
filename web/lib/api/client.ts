@@ -3,14 +3,12 @@ import "server-only"
 import { readToken } from "@/lib/auth/session-cookie"
 
 import { ApiError } from "./errors"
-
-/** The gateway is the only way in; it checks the token and routes to core. */
-const GATEWAY_URL = process.env.ATLAS_GATEWAY_URL ?? "http://localhost:8080"
+import { GATEWAY_URL } from "./gateway"
 
 type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE"
   body?: unknown
-  /** Send without the signed-in user's token (sign-in, sign-up, invite lookup). */
+  /** Send without the signed-in user's token (sign-in, sign-up, refresh, invite lookup). */
   anonymous?: boolean
 }
 

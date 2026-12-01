@@ -2,28 +2,31 @@ import "server-only"
 
 import { cookies } from "next/headers"
 
-import { SESSION_COOKIE } from "./session-cookie-name"
+import type { Session } from "@/lib/api/types"
 
-/*
- * The API token lives only in an httpOnly cookie: the browser sends it to the web server, never
- * to the API, and page scripts can't read it. The cookie expires with the token.
- */
+import {
+  deleteTokens,
+  REFRESH_COOKIE,
+  SESSION_COOKIE,
+  writeTokens,
+} from "./cookies"
+import { revokeRefreshToken } from "./refresh"
 
 export async function readToken(): Promise<string | undefined> {
-  return (await cookies()).get(SESSION_COOKIE)?.value
+  return (await cookies()).get(SESSION_COOKIE)?.value || undefined
 }
 
-/** Stores a token. Only callable from server actions and route handlers. */
-export async function storeToken(token: string, expiresAt: string | undefined) {
-  ;(await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    expires: expiresAt ? new Date(expiresAt) : undefined,
-  })
+/** Stores the tokens of a sign-in, refresh or tenant switch. Only callable from server actions and route handlers. */
+export async function storeSession(session: Session) {
+  writeTokens(await cookies(), session)
 }
 
-export async function clearToken() {
-  ;(await cookies()).delete(SESSION_COOKIE)
+/** Signs out: ends the sign-in on the API, so its refresh token stops working, and drops the cookies. */
+export async function endSession() {
+  const jar = await cookies()
+  const refreshToken = jar.get(REFRESH_COOKIE)?.value
+  if (refreshToken) {
+    await revokeRefreshToken(refreshToken)
+  }
+  deleteTokens(jar)
 }
