@@ -4,6 +4,7 @@ import logging
 import signal
 
 from atlas_ingest.config import Settings, get_settings
+from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.handler import UploadHandler
@@ -35,7 +36,10 @@ def build_consumer(
     publisher: EventPublisher,
     source: MessageSource | None = None,
 ) -> EventConsumer:
-    handler = UploadHandler(ingestion, ledger, publisher, settings.document_status_topic)
+    dead_letters = DeadLetters(publisher, settings.dead_letter_topic)
+    handler = UploadHandler(
+        ingestion, ledger, publisher, settings.document_status_topic, dead_letters
+    )
     dispatcher = EventDispatcher({DocumentUploaded.EVENT_TYPE: handler})
     return EventConsumer(
         source or kafka_source(settings.kafka_bootstrap_servers, settings.kafka_group_id),

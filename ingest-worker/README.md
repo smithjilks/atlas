@@ -49,6 +49,26 @@ document `PARSED` (with its page count) or `FAILED` (with the reason).
 A crash after publishing but before recording means the event can be published twice; core
 ignores news about a document that has already moved on.
 
+## Dead letters
+
+Events that can never succeed go to `atlas.document.events.dlq` instead of blocking the events
+behind them:
+
+- a file that can't be parsed (corrupt, encrypted, empty of text); it is also reported `FAILED`;
+- an event that doesn't match the `DocumentUploaded` contract.
+
+The event is copied unchanged, with its original `id`, `eventType` and `tenantId` headers plus
+`dlq.topic`, `dlq.partition`, `dlq.offset`, `dlq.error`, `dlq.reason` and `dlq.at`. To look at
+them:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+  --topic atlas.document.events.dlq --from-beginning --property print.headers=true
+```
+
+Other errors (storage or Postgres unreachable) are presumed temporary: the worker stops without
+committing, and the event is delivered again when it restarts.
+
 ## Database
 
 The worker has its own role (`POSTGRES_INGEST_USER`) and schema, `ingest`, in the shared Postgres;
@@ -73,6 +93,7 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_KAFKA_GROUP_ID`          | `atlas-ingest`          |
 | `ATLAS_INGEST_DOCUMENT_EVENTS_TOPIC`   | `atlas.document.events` |
 | `ATLAS_INGEST_DOCUMENT_STATUS_TOPIC`   | `atlas.document.status` |
+| `ATLAS_INGEST_DEAD_LETTER_TOPIC`       | `atlas.document.events.dlq` |
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
 | `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
 

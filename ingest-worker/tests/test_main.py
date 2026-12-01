@@ -10,7 +10,9 @@ def test_routes_document_uploaded_events_to_the_upload_handler() -> None:
     source = FakeSource([message])
     ingestion, ledger = CountingIngestion(), MemoryLedger()
     publisher = RecordingPublisher()
-    settings = Settings(document_events_topic="docs", document_status_topic="status")
+    settings = Settings(
+        document_events_topic="docs", document_status_topic="status", dead_letter_topic="dlq"
+    )
     consumer = build_consumer(settings, ingestion, ledger, publisher, source)
     source.on_empty = consumer.stop
 
