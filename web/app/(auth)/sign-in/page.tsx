@@ -26,7 +26,13 @@ export default async function SignInPage({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-2xl text-heading">Sign in</CardTitle>
+        <CardTitle
+          role="heading"
+          aria-level={1}
+          className="text-2xl text-heading"
+        >
+          Sign in
+        </CardTitle>
         <CardDescription>
           {typeof left === "string"
             ? `You left ${left}. Sign in to continue in your other workspaces.`

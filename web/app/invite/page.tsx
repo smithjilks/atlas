@@ -104,7 +104,11 @@ async function Invitation({
   const invitePath = `/invite?token=${encodeURIComponent(token)}`
   const header = (
     <CardHeader>
-      <CardTitle className="text-2xl text-heading">
+      <CardTitle
+        role="heading"
+        aria-level={1}
+        className="text-2xl text-heading"
+      >
         Join {preview.tenantName}
       </CardTitle>
       <CardDescription>
@@ -186,7 +190,13 @@ function Notice({
     <Card>
       <CardHeader>
         <div className="[&_svg]:size-8">{icon}</div>
-        <CardTitle className="text-xl text-heading">{title}</CardTitle>
+        <CardTitle
+          role="heading"
+          aria-level={1}
+          className="text-xl text-heading"
+        >
+          {title}
+        </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       {action && <CardContent>{action}</CardContent>}

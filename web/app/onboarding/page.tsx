@@ -27,7 +27,11 @@ export default async function OnboardingPage() {
       <main className="flex flex-1 items-center justify-center py-8">
         <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle className="text-2xl text-heading">
+            <CardTitle
+              role="heading"
+              aria-level={1}
+              className="text-2xl text-heading"
+            >
               {firstWorkspace ? "Create your workspace" : "Create a workspace"}
             </CardTitle>
             <CardDescription>
