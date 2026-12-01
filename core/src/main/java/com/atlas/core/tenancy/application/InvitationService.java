@@ -71,7 +71,7 @@ public class InvitationService implements Invitations {
     @PreAuthorize("hasAuthority('MEMBERS_MANAGE')")
     public Invitation invite(String email, Role role) {
         var session = Sessions.require();
-        var tenantId = session.tenant().orElseThrow(() -> new IllegalStateException("No current tenant"));
+        var tenantId = Sessions.requireTenant();
         var address = Invitation.canonicalEmail(email);
         if (invitations.findPending(tenantId, address).isPresent()) {
             throw new InvitationException(
@@ -86,7 +86,7 @@ public class InvitationService implements Invitations {
     @Transactional(readOnly = true)
     @PreAuthorize("hasAuthority('MEMBERS_MANAGE')")
     public List<Invitation> pending() {
-        var tenantId = Sessions.require().tenant().orElseThrow();
+        var tenantId = Sessions.requireTenant();
         return invitations.findPendingInTenant(tenantId);
     }
 

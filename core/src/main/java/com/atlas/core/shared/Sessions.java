@@ -1,6 +1,7 @@
 package com.atlas.core.shared;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -23,6 +24,11 @@ public final class Sessions {
     /** The current session; fails if the caller isn't signed in. */
     public static Session require() {
         return current().orElseThrow(() -> new IllegalStateException("No signed-in session"));
+    }
+
+    /** The current session's tenant; fails if the caller isn't signed in to one. */
+    public static UUID requireTenant() {
+        return require().tenant().orElseThrow(NoTenantSelectedException::new);
     }
 
     /** Runs work as the given session. Transactions it starts are scoped to that user and tenant. */
