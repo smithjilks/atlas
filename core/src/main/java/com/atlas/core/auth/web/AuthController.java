@@ -53,6 +53,19 @@ class AuthController {
         return SessionResponse.of(sessions.signIn(request.email(), request.password()));
     }
 
+    /** Swaps a refresh token for the next one and a new access token. Each refresh token works once. */
+    @PostMapping("/refresh")
+    SessionResponse refresh(@Valid @RequestBody RefreshRequest request) {
+        return SessionResponse.of(sessions.refresh(request.refreshToken()));
+    }
+
+    /** Ends the sign-in session; its refresh tokens stop working. Succeeds for unknown tokens too. */
+    @PostMapping("/sign-out")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void signOut(@Valid @RequestBody RefreshRequest request) {
+        sessions.signOut(request.refreshToken());
+    }
+
     /** Exchanges the current token for one scoped to another tenant the user belongs to. */
     @PostMapping("/switch-tenant")
     SessionResponse switchTenant(@Valid @RequestBody SwitchTenantRequest request) {
@@ -76,21 +89,28 @@ class AuthController {
 
     record SwitchTenantRequest(@NotNull UUID tenantId) {}
 
+    record RefreshRequest(@NotBlank @Size(max = 200) String refreshToken) {}
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record SessionResponse(
             String accessToken,
             String tokenType,
             Instant expiresAt,
+            String refreshToken,
+            Instant refreshTokenExpiresAt,
             UserResponse user,
             TenantResponse tenant,
             List<TenantResponse> tenants) {
 
         static SessionResponse of(SignedInSession session) {
             var token = session.token();
+            var refresh = session.refresh();
             return new SessionResponse(
                     token == null ? null : token.value(),
                     token == null ? null : "Bearer",
                     token == null ? null : token.expiresAt(),
+                    refresh == null ? null : refresh.token(),
+                    refresh == null ? null : refresh.expiresAt(),
                     new UserResponse(
                             session.user().id(),
                             session.user().email(),

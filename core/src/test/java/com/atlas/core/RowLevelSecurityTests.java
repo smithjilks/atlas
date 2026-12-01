@@ -29,6 +29,8 @@ class RowLevelSecurityTests {
     private static final UUID ALICE = UUID.randomUUID();
     private static final UUID BOB = UUID.randomUUID();
     private static final UUID CAROL = UUID.randomUUID();
+    private static final UUID ALICE_SESSION = UUID.randomUUID();
+    private static final UUID BOB_SESSION = UUID.randomUUID();
 
     @Container
     static final PostgreSQLContainer POSTGRES = TestcontainersConfiguration.newPostgres();
@@ -56,6 +58,16 @@ class RowLevelSecurityTests {
                       ('%s', 'dave@example.com', 'MEMBER', 'hash-acme-dave', now() + interval '7 days'),
                       ('%s', 'bob@example.com', 'EDITOR', 'hash-globex-bob', now() + interval '7 days')
                     """.formatted(ACME, GLOBEX));
+            statement.executeUpdate("""
+                    insert into sign_in_sessions (id, user_id, tenant_id, created_at, expires_at) values
+                      ('%s', '%s', '%s', now(), now() + interval '30 days'),
+                      ('%s', '%s', '%s', now(), now() + interval '30 days')
+                    """.formatted(ALICE_SESSION, ALICE, ACME, BOB_SESSION, BOB, ACME));
+            statement.executeUpdate("""
+                    insert into refresh_tokens (id, session_id, user_id, token_hash, created_at, expires_at) values
+                      (gen_random_uuid(), '%s', '%s', 'hash-alice-refresh', now(), now() + interval '7 days'),
+                      (gen_random_uuid(), '%s', '%s', 'hash-bob-refresh', now(), now() + interval '7 days')
+                    """.formatted(ALICE_SESSION, ALICE, BOB_SESSION, BOB));
         }
     }
 
@@ -137,6 +149,27 @@ class RowLevelSecurityTests {
                         "select tenant_name || ':' || email from invitation_by_token_hash('hash-acme-dave')"))
                 .containsExactly("Acme:dave@example.com");
         assertThat(query(null, null, "select id from invitation_by_token_hash('no-such-hash')"))
+                .isEmpty();
+    }
+
+    @Test
+    void usersSeeOnlyTheirOwnSignInSessionsAndRefreshTokens() throws SQLException {
+        // Sharing a tenant doesn't share sign-ins.
+        assertThat(query(ACME, ALICE, "select user_id from sign_in_sessions")).containsExactly(ALICE.toString());
+        assertThat(query(ACME, ALICE, "select token_hash from refresh_tokens")).containsExactly("hash-alice-refresh");
+        assertThat(query(null, null, "select id from sign_in_sessions")).isEmpty();
+        assertThat(update(
+                        ACME,
+                        ALICE,
+                        "update sign_in_sessions set revoked_at = now() where id = '%s'".formatted(BOB_SESSION)))
+                .isZero();
+    }
+
+    @Test
+    void refreshTokenOwnersCanBeFoundBeforeSignIn() throws SQLException {
+        assertThat(query(null, null, "select user_id from refresh_token_owner('hash-bob-refresh')"))
+                .containsExactly(BOB.toString());
+        assertThat(query(null, null, "select user_id from refresh_token_owner('no-such-hash')"))
                 .isEmpty();
     }
 

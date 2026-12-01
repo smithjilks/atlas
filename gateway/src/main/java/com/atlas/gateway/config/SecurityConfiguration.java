@@ -30,7 +30,12 @@ class SecurityConfiguration {
                 .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(
-                                HttpMethod.POST, "/api/auth/sign-up", "/api/auth/sign-in", "/api/invitations/lookup")
+                                HttpMethod.POST,
+                                "/api/auth/sign-up",
+                                "/api/auth/sign-in",
+                                "/api/auth/refresh",
+                                "/api/auth/sign-out",
+                                "/api/invitations/lookup")
                         .permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/info")
                         .permitAll()

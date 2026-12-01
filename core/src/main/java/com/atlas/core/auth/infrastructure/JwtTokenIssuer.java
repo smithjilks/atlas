@@ -15,7 +15,10 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Component;
 
-/** Signs RS256 JWTs: subject = user id, tid = tenant id (absent until the user picks a tenant). */
+/**
+ * Signs RS256 JWTs: subject = user id, tid = tenant id (absent until the user picks a tenant),
+ * sid = sign-in session.
+ */
 @Component
 class JwtTokenIssuer implements TokenIssuer {
 
@@ -32,7 +35,7 @@ class JwtTokenIssuer implements TokenIssuer {
     }
 
     @Override
-    public IssuedToken issue(UUID userId, UUID tenantId) {
+    public IssuedToken issue(UUID userId, UUID tenantId, UUID sessionId) {
         var now = clock.instant();
         var expiresAt = now.plus(properties.tokenTtl());
         var claims = JwtClaimsSet.builder()
@@ -43,6 +46,9 @@ class JwtTokenIssuer implements TokenIssuer {
                 .id(UUID.randomUUID().toString());
         if (tenantId != null) {
             claims.claim(TENANT_CLAIM, tenantId.toString());
+        }
+        if (sessionId != null) {
+            claims.claim(SESSION_CLAIM, sessionId.toString());
         }
         var header =
                 JwsHeader.with(SignatureAlgorithm.RS256).keyId(key.getKeyID()).build();
