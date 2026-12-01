@@ -83,7 +83,7 @@ public class MemberService {
     }
 
     private static UUID currentTenant() {
-        return Sessions.require().tenant().orElseThrow(() -> new IllegalStateException("No current tenant"));
+        return Sessions.requireTenant();
     }
 
     private static Member member(Membership membership, AccountView account) {
