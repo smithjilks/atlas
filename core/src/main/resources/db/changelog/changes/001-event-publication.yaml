@@ -1,0 +1,41 @@
+# Spring Modulith event publication registry (JPA). Every event a module publishes is stored here
+# until its listeners complete, so events survive crashes and can be resubmitted.
+# Columns follow JpaEventPublication in spring-modulith-events-jpa 2.2.
+databaseChangeLog:
+  - changeSet:
+      id: 001-event-publication
+      author: atlas
+      changes:
+        - createTable:
+            tableName: event_publication
+            columns: &eventPublicationColumns
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: listener_id, type: text, constraints: { nullable: false } }
+              - column: { name: event_type, type: text, constraints: { nullable: false } }
+              - column: { name: serialized_event, type: text, constraints: { nullable: false } }
+              - column: { name: publication_date, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: completion_date, type: timestamp with time zone }
+              - column: { name: status, type: varchar(20) }
+              - column: { name: completion_attempts, type: int, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: last_resubmission_date, type: timestamp with time zone }
+        - createIndex:
+            tableName: event_publication
+            indexName: event_publication_completion_date_idx
+            columns:
+              - column: { name: completion_date }
+        - createIndex:
+            tableName: event_publication
+            indexName: event_publication_status_idx
+            columns:
+              - column: { name: status }
+        - createTable:
+            tableName: event_publication_archive
+            columns: *eventPublicationColumns
+        - createIndex:
+            tableName: event_publication_archive
+            indexName: event_publication_archive_completion_date_idx
+            columns:
+              - column: { name: completion_date }
+      rollback:
+        - dropTable: { tableName: event_publication_archive }
+        - dropTable: { tableName: event_publication }
