@@ -63,6 +63,7 @@ environment variables, so the same image runs locally, in CI and in Kubernetes.
 make env          # creates .env from .env.example
 make up           # starts all infrastructure and waits until it is healthy
 make test         # runs every service's tests
+make seed         # uploads sample documents into two workspaces (with core, gateway and the worker running)
 pre-commit install
 ```
 
