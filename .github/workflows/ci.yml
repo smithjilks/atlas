@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Works out which services a change touches, so only those build.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      gateway: ${{ steps.filter.outputs.gateway }}
+      ai-service: ${{ steps.filter.outputs.ai-service }}
+      ingest-worker: ${{ steps.filter.outputs.ingest-worker }}
+      web: ${{ steps.filter.outputs.web }}
+      infra: ${{ steps.filter.outputs.infra }}
+      has-gateway: ${{ steps.exists.outputs.gateway }}
+      has-web: ${{ steps.exists.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+      # gateway/ and web/ are generated on later days; skip their jobs until they exist.
+      - id: exists
+        run: |
+          echo "gateway=$([ -f gateway/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "web=$([ -f web/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            shared: &shared
+              - .github/workflows/**
+              - ruff.toml
+            gateway:
+              - *shared
+              - gateway/**
+            ai-service:
+              - *shared
+              - ai-service/**
+            ingest-worker:
+              - *shared
+              - ingest-worker/**
+            web:
+              - *shared
+              - web/**
+            infra:
+              - *shared
+              - compose.yaml
+              - .env.example
+              - infra/**
+
+  ai-service:
+    needs: changes
+    if: needs.changes.outputs.ai-service == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: ai-service
+
+  ingest-worker:
+    needs: changes
+    if: needs.changes.outputs.ingest-worker == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: ingest-worker
+
+  gateway:
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true' && needs.changes.outputs.has-gateway == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gateway
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - name: Format check
+        run: ./mvnw -B spotless:check
+      - name: Test
+        run: ./mvnw -B verify
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.has-web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+      - name: Build
+        run: pnpm build
+
+  infra:
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose file
+        run: cp .env.example .env && docker compose config --quiet
+
+  # Single required check for branch protection: passes when every job that ran passed.
+  ci-ok:
+    if: always()
+    needs: [changes, ai-service, ingest-worker, gateway, web, infra]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "All required jobs passed or were skipped."
