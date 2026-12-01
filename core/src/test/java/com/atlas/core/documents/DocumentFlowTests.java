@@ -2,6 +2,7 @@ package com.atlas.core.documents;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.atlas.core.TestBucket;
 import com.atlas.core.TestcontainersConfiguration;
@@ -12,11 +13,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,22 +30,28 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.json.AbstractJsonContentAssert;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Uploading documents over HTTP: storage, the outbox event, duplicates, permissions and tenant isolation. */
+/**
+ * Documents over HTTP: uploading (storage, the outbox event, duplicates, permissions, tenant
+ * isolation) and applying the ingestion worker's status events from Kafka.
+ */
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-class DocumentUploadTests {
+class DocumentFlowTests {
 
     private static final String PASSWORD = "correct horse battery";
     private static final String PDF = "application/pdf";
+    private static final String STATUS_TOPIC = "atlas.document.status";
 
     @Autowired
     MockMvcTester mvc;
@@ -53,6 +64,9 @@ class DocumentUploadTests {
 
     @Autowired
     Outbox outbox;
+
+    @Autowired
+    KafkaTemplate<String, String> kafka;
 
     @Test
     void anEditorUploadsAFileThatIsStoredAndRecorded() throws Exception {
@@ -123,6 +137,58 @@ class DocumentUploadTests {
     }
 
     @Test
+    void aParsedStatusEventMarksTheDocumentParsed() throws Exception {
+        var team = Team.create(this, "Massive Dynamic");
+        var bytes = uniquePdf();
+        var id = id(upload(team.admin().token(), "plan.pdf", PDF, bytes));
+
+        sendStatus(id, team.tenantId(), sha256(bytes), "\"PARSED\"", "12", "null");
+
+        var document = awaitStatus(id, team.admin().token(), "PARSED");
+        document.extractingPath("$.pageCount").isEqualTo(12);
+        document.extractingPath("$.failureReason").isNull();
+    }
+
+    @Test
+    void aFailedStatusEventRecordsWhy() throws Exception {
+        var team = Team.create(this, "Oscorp");
+        var bytes = uniquePdf();
+        var id = id(upload(team.admin().token(), "broken.pdf", PDF, bytes));
+
+        sendStatus(id, team.tenantId(), sha256(bytes), "\"FAILED\"", "null", "\"not a PDF\"");
+
+        awaitStatus(id, team.admin().token(), "FAILED")
+                .extractingPath("$.failureReason")
+                .isEqualTo("not a PDF");
+    }
+
+    @Test
+    void staleRepeatedMalformedAndMismatchedEventsChangeNothing() throws Exception {
+        var team = Team.create(this, "Aperture");
+        var bytes = uniquePdf();
+        var id = id(upload(team.admin().token(), "spec.pdf", PDF, bytes));
+        var hash = sha256(bytes);
+
+        kafka.send(new ProducerRecord<>(STATUS_TOPIC, null, id.toString(), "not json", headers()));
+        sendStatus(id, team.tenantId(), "f".repeat(64), "\"FAILED\"", "null", "\"other version\"");
+        sendStatus(id, UUID.randomUUID(), hash, "\"FAILED\"", "null", "\"wrong tenant\"");
+        sendStatus(id, team.tenantId(), hash, "\"PARSED\"", "3", "null");
+        awaitStatus(id, team.admin().token(), "PARSED");
+        // Late or repeated news about a document that has moved on is ignored.
+        sendStatus(id, team.tenantId(), hash, "\"FAILED\"", "null", "\"late\"");
+        sendStatus(id, team.tenantId(), hash, "\"PARSED\"", "99", "null");
+        var marker = id(upload(team.admin().token(), "marker.pdf", PDF, uniquePdf()));
+        var markerHash = sha256Of(marker, team.admin().token());
+        sendStatus(marker, team.tenantId(), markerHash, "\"PARSED\"", "1", "null");
+        awaitStatus(marker, team.admin().token(), "PARSED");
+
+        var document =
+                assertThat(get("/api/documents/" + id, team.admin().token())).bodyJson();
+        document.extractingPath("$.status").isEqualTo("PARSED");
+        document.extractingPath("$.pageCount").isEqualTo(3);
+    }
+
+    @Test
     void membersCanReadDocumentsButNotUpload() throws Exception {
         var team = Team.create(this, "Initech");
         var member = team.join("MEMBER");
@@ -181,9 +247,9 @@ class DocumentUploadTests {
     record Person(UUID id, String token) {}
 
     /** A tenant with its admin; others are added straight to the database, as owner, for brevity. */
-    record Team(DocumentUploadTests tests, UUID tenantId, Person admin) {
+    record Team(DocumentFlowTests tests, UUID tenantId, Person admin) {
 
-        static Team create(DocumentUploadTests tests, String name) {
+        static Team create(DocumentFlowTests tests, String name) {
             var admin = tests.signUp("admin");
             var tenant = tests.post("/api/tenants", admin.token(), "{\"name\": \"%s\"}".formatted(name));
             var tenantId = UUID.fromString(JsonPath.read(body(tenant), "$.id"));
@@ -266,6 +332,39 @@ class DocumentUploadTests {
                 }
             }
             return events;
+        }
+    }
+
+    private void sendStatus(UUID id, UUID tenantId, String hash, String status, String pageCount, String reason) {
+        var payload = """
+                {"version": 1, "documentId": "%s", "tenantId": "%s", "contentHash": "%s", "status": %s,
+                 "pageCount": %s, "reason": %s, "occurredAt": "2026-12-02T00:00:00Z"}
+                """.formatted(id, tenantId, hash, status, pageCount, reason);
+        kafka.send(new ProducerRecord<>(STATUS_TOPIC, null, id.toString(), payload, headers()));
+    }
+
+    private static List<Header> headers() {
+        return List.of(new RecordHeader("eventType", "DocumentStatusChanged".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private AbstractJsonContentAssert<?> awaitStatus(UUID id, String token, String status) {
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(get("/api/documents/" + id, token))
+                        .bodyJson()
+                        .extractingPath("$.status")
+                        .isEqualTo(status));
+        return assertThat(get("/api/documents/" + id, token)).bodyJson();
+    }
+
+    private String sha256Of(UUID documentId, String token) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var statement = connection.prepareStatement("select content_hash from documents where id = ?")) {
+            statement.setObject(1, documentId);
+            try (var rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getString(1);
+            }
         }
     }
 

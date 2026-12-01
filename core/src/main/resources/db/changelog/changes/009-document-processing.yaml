@@ -1,0 +1,12 @@
+# What processing found: the page count of a parsed document.
+databaseChangeLog:
+  - changeSet:
+      id: 009-document-page-count
+      author: atlas
+      changes:
+        - addColumn:
+            tableName: documents
+            columns:
+              - column: { name: page_count, type: integer }
+      rollback:
+        - dropColumn: { tableName: documents, columnName: page_count }
