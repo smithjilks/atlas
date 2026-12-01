@@ -47,6 +47,9 @@ public class Document {
     @Column(name = "failure_reason")
     private String failureReason;
 
+    @Column(name = "page_count")
+    private Integer pageCount;
+
     @Column(name = "uploaded_by", updatable = false)
     private UUID uploadedBy;
 
@@ -75,6 +78,37 @@ public class Document {
     /** A document for a file that has just been stored, waiting to be processed. */
     public static Document uploaded(UUID id, UUID tenantId, StoredFile file, UUID uploadedBy, Instant now) {
         return new Document(id, tenantId, file, uploadedBy, now);
+    }
+
+    /**
+     * Records that processing extracted the document's text. Only an uploaded document can move
+     * on; anything else (a repeat of the same news, or news arriving late) changes nothing.
+     *
+     * @return whether the document changed
+     */
+    public boolean markParsed(Integer pageCount, Instant now) {
+        if (status != DocumentStatus.UPLOADED) {
+            return false;
+        }
+        this.status = DocumentStatus.PARSED;
+        this.pageCount = pageCount;
+        this.updatedAt = now;
+        return true;
+    }
+
+    /**
+     * Records that processing gave up on the document. Same rule as {@link #markParsed}.
+     *
+     * @return whether the document changed
+     */
+    public boolean markFailed(String reason, Instant now) {
+        if (status != DocumentStatus.UPLOADED) {
+            return false;
+        }
+        this.status = DocumentStatus.FAILED;
+        this.failureReason = reason == null || reason.isBlank() ? "Processing failed" : reason.strip();
+        this.updatedAt = now;
+        return true;
     }
 
     public UUID id() {
@@ -111,6 +145,10 @@ public class Document {
 
     public String failureReason() {
         return failureReason;
+    }
+
+    public Integer pageCount() {
+        return pageCount;
     }
 
     public UUID uploadedBy() {

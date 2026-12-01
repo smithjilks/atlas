@@ -57,6 +57,7 @@ class DocumentController {
             long sizeBytes,
             DocumentStatus status,
             String failureReason,
+            Integer pageCount,
             Instant createdAt,
             Instant updatedAt) {
 
@@ -68,6 +69,7 @@ class DocumentController {
                     document.sizeBytes(),
                     document.status(),
                     document.failureReason(),
+                    document.pageCount(),
                     document.createdAt(),
                     document.updatedAt());
         }

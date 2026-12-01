@@ -38,6 +38,11 @@ spring:
     password: ${POSTGRES_PASSWORD:}
     parameters:
       app_role: ${POSTGRES_APP_USER:atlas_app}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:${KAFKA_EXTERNAL_PORT:29092}}
+    consumer:
+      # A new consumer group starts at the oldest event the topic still holds.
+      auto-offset-reset: earliest
   cloud:
     consul:
       host: ${CONSUL_HOST:localhost}
@@ -64,6 +69,9 @@ atlas:
     valid-for: ${ATLAS_INVITATIONS_VALID_FOR:7d}
     # Signs invite links. The default is for development only and is logged as such.
     secret: ${ATLAS_INVITATIONS_SECRET:dev-only-invitation-secret-change-me}
+  documents:
+    # Where the ingestion worker publishes what became of each document.
+    status-topic: ${ATLAS_DOCUMENTS_STATUS_TOPIC:atlas.document.status}
   storage:
     # Any S3-compatible store. Development uses RustFS from compose.
     endpoint: ${S3_ENDPOINT:http://localhost:${S3_PORT:9000}}

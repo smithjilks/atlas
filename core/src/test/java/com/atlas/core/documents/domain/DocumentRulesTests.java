@@ -66,4 +66,40 @@ class DocumentRulesTests {
         assertThat(document.contentType()).isEqualTo(DocumentFormat.DOCX.contentType());
         assertThat(document.createdAt()).isEqualTo(now).isEqualTo(document.updatedAt());
     }
+
+    @Test
+    void anUploadedDocumentMovesOnOnceAndThenIgnoresNews() {
+        var document = newDocument();
+        var later = Instant.parse("2026-12-02T11:00:00Z");
+
+        assertThat(document.markParsed(4, later)).isTrue();
+        assertThat(document.markFailed("late", later.plusSeconds(1))).isFalse();
+        assertThat(document.markParsed(9, later.plusSeconds(2))).isFalse();
+
+        assertThat(document.status()).isEqualTo(DocumentStatus.PARSED);
+        assertThat(document.pageCount()).isEqualTo(4);
+        assertThat(document.updatedAt()).isEqualTo(later);
+    }
+
+    @Test
+    void aFailedDocumentKeepsAReason() {
+        var failed = newDocument();
+        var blank = newDocument();
+
+        assertThat(failed.markFailed("  not a PDF ", Instant.now())).isTrue();
+        assertThat(blank.markFailed(" ", Instant.now())).isTrue();
+
+        assertThat(failed.failureReason()).isEqualTo("not a PDF");
+        assertThat(blank.failureReason()).isEqualTo("Processing failed");
+        assertThat(failed.markParsed(1, Instant.now())).isFalse();
+    }
+
+    private static Document newDocument() {
+        return Document.uploaded(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new StoredFile("a.pdf", DocumentFormat.PDF, 10, HASH, "key"),
+                UUID.randomUUID(),
+                Instant.parse("2026-12-02T10:00:00Z"));
+    }
 }
