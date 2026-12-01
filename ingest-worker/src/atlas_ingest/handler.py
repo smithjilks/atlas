@@ -4,6 +4,9 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
+
+from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.events import DocumentStatusChanged, DocumentUploaded, Envelope
 from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.ledger import Ledger, Processed
@@ -27,9 +30,11 @@ class UploadHandler:
     A crash between any two steps repeats the earlier ones on redelivery instead of losing them;
     core may then see the same status twice, which it ignores.
 
-    A file that can't be parsed is reported as FAILED and recorded, so it isn't retried. Any
-    other error propagates: nothing is recorded, the offset isn't committed and the event is
-    delivered again.
+    Some events can never succeed, and go to the dead-letter topic instead of blocking the ones
+    behind them: a file that can't be parsed (also reported as FAILED and recorded, so it isn't
+    retried), and an event that doesn't match the contract (there's no document to report on).
+    Any other error is presumed temporary and propagates: nothing is recorded, the offset isn't
+    committed and the event is delivered again.
     """
 
     def __init__(
@@ -38,14 +43,21 @@ class UploadHandler:
         ledger: Ledger,
         publisher: EventPublisher,
         status_topic: str,
+        dead_letters: DeadLetters,
     ) -> None:
         self._ingestion = ingestion
         self._ledger = ledger
         self._publisher = publisher
         self._status_topic = status_topic
+        self._dead_letters = dead_letters
 
     def __call__(self, envelope: Envelope) -> None:
-        event = DocumentUploaded.model_validate_json(envelope.payload)
+        try:
+            event = DocumentUploaded.model_validate_json(envelope.payload)
+        except ValidationError as error:
+            logger.error("Event %s doesn't match the contract; dead-lettered", envelope.event_id)
+            self._dead_letters.send(envelope, error)
+            return
         if self._ledger.is_processed(event.document_id, event.content_hash):
             logger.info("Document %s already processed; skipping", event.document_id)
             return
@@ -53,14 +65,12 @@ class UploadHandler:
             parsed = self._ingestion.ingest(event)
         except UnparseableDocumentError as error:
             logger.error("Document %s can't be parsed: %s", event.document_id, error)
-            self._failed(event, envelope, str(error))
+            self._publish_status(event, "FAILED", reason=str(error))
+            self._dead_letters.send(envelope, error)
+            self._ledger.record(_processed(event, envelope, "FAILED", reason=str(error)))
             return
         self._publish_status(event, "PARSED", page_count=parsed.page_count or None)
         self._ledger.record(_processed(event, envelope, "PARSED", key=parsed.parsed_key))
-
-    def _failed(self, event: DocumentUploaded, envelope: Envelope, reason: str) -> None:
-        self._publish_status(event, "FAILED", reason=reason)
-        self._ledger.record(_processed(event, envelope, "FAILED", reason=reason))
 
     def _publish_status(self, event: DocumentUploaded, status, page_count=None, reason=None):
         news = DocumentStatusChanged(

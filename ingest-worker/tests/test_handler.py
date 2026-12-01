@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.events import DocumentUploaded, Envelope
 from atlas_ingest.handler import UploadHandler
 from atlas_ingest.ingestion import Parsed
@@ -31,14 +32,19 @@ class RecordingPublisher:
     def publish(self, topic: str, key: str | None, value: bytes, headers: dict[str, str]) -> None:
         if self.error:
             raise self.error
-        self.sent.append((topic, key, json.loads(value), headers))
+        decoded = json.loads(value) if topic == "status" else value
+        self.sent.append((topic, key, decoded, headers))
 
     def statuses(self) -> list[str]:
-        return [value["status"] for _, _, value, _ in self.sent]
+        return [value["status"] for topic, _, value, _ in self.sent if topic == "status"]
+
+    def dead_letters(self) -> list[tuple]:
+        return [sent for sent in self.sent if sent[0] == "dlq"]
 
 
 def handler_for(ingestion, ledger, publisher=None) -> UploadHandler:
-    return UploadHandler(ingestion, ledger, publisher or RecordingPublisher(), "status")
+    publisher = publisher or RecordingPublisher()
+    return UploadHandler(ingestion, ledger, publisher, "status", DeadLetters(publisher, "dlq"))
 
 
 class CountingIngestion:
@@ -145,8 +151,9 @@ def test_reports_a_failed_document_with_its_reason() -> None:
         delivery()
     )
 
-    ((_, _, value, _),) = publisher.sent
+    (_, _, value, _), dead_letter = publisher.sent
     assert (value["status"], value["reason"]) == ("FAILED", "corrupt")
+    assert dead_letter[0] == "dlq"
 
 
 def test_nothing_is_recorded_until_kafka_has_the_news() -> None:
@@ -157,4 +164,40 @@ def test_nothing_is_recorded_until_kafka_has_the_news() -> None:
             delivery()
         )
 
+    assert ledger.rows == {}
+
+
+def test_a_corrupt_file_lands_in_the_dead_letter_topic_once() -> None:
+    publisher = RecordingPublisher()
+    handler = handler_for(
+        CountingIngestion(UnparseableDocumentError("bad xref")), MemoryLedger(), publisher
+    )
+    envelope = delivery("evt-9")
+
+    handler(envelope)
+    handler(envelope)
+
+    ((topic, key, value, headers),) = publisher.dead_letters()
+    assert (topic, key, value) == ("dlq", envelope.key, envelope.payload)
+    assert headers["id"] == "evt-9"
+    assert headers["eventType"] == "DocumentUploaded"
+    assert headers["dlq.topic"] == "t"
+    assert (headers["dlq.partition"], headers["dlq.offset"]) == ("0", "0")
+    assert headers["dlq.error"] == "UnparseableDocumentError"
+    assert headers["dlq.reason"] == "bad xref"
+    assert "dlq.at" in headers
+
+
+def test_an_event_that_breaks_the_contract_is_dead_lettered_not_retried() -> None:
+    publisher, ledger = RecordingPublisher(), MemoryLedger()
+    ingestion = CountingIngestion()
+    envelope = Envelope("t", 2, 7, "k", "evt-x", "DocumentUploaded", None, b'{"version": 1}')
+
+    handler_for(ingestion, ledger, publisher)(envelope)
+
+    ((_, _, value, headers),) = publisher.dead_letters()
+    assert value == b'{"version": 1}'
+    assert headers["dlq.error"] == "ValidationError"
+    assert (headers["dlq.partition"], headers["dlq.offset"]) == ("2", "7")
+    assert ingestion.calls == 0
     assert ledger.rows == {}
