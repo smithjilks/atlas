@@ -14,7 +14,10 @@ export class ApiError extends Error {
     let detail: string | undefined
     let reason: string | undefined
     try {
-      const body = (await response.json()) as { detail?: string; reason?: string }
+      const body = (await response.json()) as {
+        detail?: string
+        reason?: string
+      }
       detail = body.detail
       reason = body.reason
     } catch {

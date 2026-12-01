@@ -18,7 +18,10 @@ type RequestOptions = {
  * Calls the API from the server with the signed-in user's token. Throws {@link ApiError} for
  * non-2xx answers; returns undefined for 204.
  */
-export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" }
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json"
