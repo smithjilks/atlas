@@ -187,6 +187,24 @@ class RowLevelSecurityTests {
     }
 
     @Test
+    void outboxEventsCanOnlyBeWrittenForTheCurrentTenantAndNotReadBack() throws SQLException {
+        var insert = """
+                insert into outbox_events (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, created_at)
+                values (gen_random_uuid(), '%s', 'document', 'x', 'Test', '{}', now())
+                """;
+        assertThat(update(ACME, ALICE, insert.formatted(ACME))).isOne();
+        assertThatThrownBy(() -> update(ACME, ALICE, insert.formatted(GLOBEX)))
+                .hasMessageContaining("row-level security");
+        try (var owner = ownerConnection();
+                var statement = owner.createStatement()) {
+            statement.executeUpdate(insert.formatted(ACME));
+        }
+        assertThat(query(ACME, ALICE, "select count(*) from outbox_events")).containsExactly("0");
+        assertThat(query(null, null, "select purge_outbox_events(now() + interval '1 minute')"))
+                .containsExactly("1");
+    }
+
+    @Test
     void refreshTokenOwnersCanBeFoundBeforeSignIn() throws SQLException {
         assertThat(query(null, null, "select user_id from refresh_token_owner('hash-bob-refresh')"))
                 .containsExactly(BOB.toString());
