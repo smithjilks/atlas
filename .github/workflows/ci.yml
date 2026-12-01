@@ -131,6 +131,71 @@ jobs:
       - name: Build
         run: pnpm build
 
+  # Drives the web app in a browser against core and the gateway, with the compose services.
+  e2e:
+    needs: changes
+    if: >-
+      needs.changes.outputs.has-web == 'true' && (needs.changes.outputs.web == 'true' ||
+      needs.changes.outputs.core == 'true' || needs.changes.outputs.gateway == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start Postgres, Redis, Consul and Mailpit
+        run: cp .env.example .env && docker compose up -d --wait --wait-timeout 180 postgres redis consul mailpit
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: |
+            core/pom.xml
+            gateway/pom.xml
+      - name: Build core and gateway
+        run: |
+          (cd core && ./mvnw -B -q -DskipTests package)
+          (cd gateway && ./mvnw -B -q -DskipTests package)
+      - name: Start core and gateway
+        run: |
+          (cd core && nohup java -jar target/core-0.0.1-SNAPSHOT.jar > ../core.log 2>&1 &)
+          (cd gateway && nohup java -jar target/gateway-0.0.1-SNAPSHOT.jar > ../gateway.log 2>&1 &)
+          # Ready when the gateway routes a public API call through to core.
+          for _ in $(seq 1 90); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8080/api/invitations/lookup \
+              -H 'Content-Type: application/json' -d '{"token":"probe"}' || true)
+            [ "$status" = 404 ] && exit 0
+            sleep 2
+          done
+          echo "core and gateway did not become ready" && exit 1
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies and Chromium
+        working-directory: web
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - name: Build web
+        working-directory: web
+        run: pnpm build
+      - name: End-to-end tests
+        working-directory: web
+        run: pnpm test:e2e
+      - name: Upload report and service logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            web/test-results
+            core.log
+            gateway.log
+          retention-days: 7
+
   infra:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
@@ -143,7 +208,7 @@ jobs:
   # Single required check for branch protection: passes when every job that ran passed.
   ci-ok:
     if: always()
-    needs: [changes, ai-service, ingest-worker, gateway, core, web, infra]
+    needs: [changes, ai-service, ingest-worker, gateway, core, web, e2e, infra]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job failed or was cancelled

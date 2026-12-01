@@ -26,6 +26,20 @@ and gateway). Settings, in `web/.env.local` or the environment:
   with the API once per request, so a removed member or a changed role shows up at once.
 - The UI hides what the session's permissions don't allow, but the API checks every request.
 
+## End-to-end tests
+
+Playwright drives the app in Chromium against the real backend, and reads invitation emails from
+Mailpit's API. With compose (`make up`), core and the gateway running:
+
+```bash
+pnpm exec playwright install chromium   # once
+pnpm test:e2e                           # starts pnpm dev, or reuses one on port 3000
+```
+
+Tests sign up fresh accounts with unique emails, so they run in parallel and against a database
+that already has data. CI runs the same suite (the `e2e` job) and uploads the report and service
+logs when it fails.
+
 ## Adding components
 
 ```bash
