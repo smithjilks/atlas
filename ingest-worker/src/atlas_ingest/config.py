@@ -1,12 +1,27 @@
-"""Worker configuration, read from environment variables (twelve-factor)."""
+"""Worker configuration, read from environment variables (twelve-factor).
+
+Locally, the repo-root .env is read too, so the worker shares the S3 and database settings that
+compose and core use; a .env in this folder overrides it.
+"""
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _shared(name: str) -> AliasChoices:
+    """Read ``ATLAS_INGEST_<name>``, falling back to the repo-wide ``<name>``."""
+    return AliasChoices(f"ATLAS_INGEST_{name}", name)
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ATLAS_INGEST_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="ATLAS_INGEST_",
+        env_file=("../.env", ".env"),
+        extra="ignore",
+        populate_by_name=True,
+    )
 
     service_name: str = "ingest-worker"
     environment: str = "local"
@@ -18,6 +33,18 @@ class Settings(BaseSettings):
     kafka_group_id: str = "atlas-ingest"
     document_events_topic: str = "atlas.document.events"
     poll_timeout_seconds: float = 1.0
+
+    # Object storage (S3 API), where core stores uploads and the worker stores parsed output.
+    s3_endpoint: str | None = Field(
+        "http://localhost:9000", validation_alias=_shared("S3_ENDPOINT")
+    )
+    s3_region: str = Field("us-east-1", validation_alias=_shared("S3_REGION"))
+    s3_access_key: str = Field("", validation_alias=_shared("S3_ACCESS_KEY"))
+    s3_secret_key: str = Field("", validation_alias=_shared("S3_SECRET_KEY"))
+    s3_bucket: str = Field("atlas-documents", validation_alias=_shared("S3_BUCKET_DOCUMENTS"))
+
+    # Docling. OCR reads text from scanned pages; it is slow, so it is off unless needed.
+    parse_ocr: bool = False
 
 
 @lru_cache

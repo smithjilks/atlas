@@ -3,7 +3,7 @@ from collections.abc import Iterator
 
 import pytest
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+from testcontainers.core.wait_strategies import HttpWaitStrategy, LogMessageWaitStrategy
 
 KAFKA_IMAGE = "apache/kafka:4.1.1"
 
@@ -42,3 +42,24 @@ def kafka_bootstrap() -> Iterator[str]:
     )
     with container:
         yield f"localhost:{port}"
+
+
+OBJECT_STORE_IMAGE = "rustfs/rustfs:1.0.7"
+S3_ACCESS_KEY = "atlas-test"
+S3_SECRET_KEY = "atlas-test-secret"
+
+
+@pytest.fixture(scope="session")
+def s3_endpoint() -> Iterator[str]:
+    """RustFS, the S3-compatible store compose runs."""
+    container = (
+        DockerContainer(OBJECT_STORE_IMAGE)
+        .with_env("RUSTFS_ACCESS_KEY", S3_ACCESS_KEY)
+        .with_env("RUSTFS_SECRET_KEY", S3_SECRET_KEY)
+        .with_env("RUSTFS_VOLUMES", "/data")
+        .with_env("RUSTFS_ADDRESS", ":9000")
+        .with_exposed_ports(9000)
+        .waiting_for(HttpWaitStrategy(9000, "/health").with_startup_timeout(60))
+    )
+    with container:
+        yield f"http://{container.get_container_host_ip()}:{container.get_exposed_port(9000)}"

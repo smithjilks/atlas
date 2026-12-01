@@ -3,6 +3,16 @@
 Python worker that consumes document events from Kafka, parses and chunks documents, and indexes
 them.
 
+For each `DocumentUploaded` event it fetches the file from object storage (the event is a claim
+check: it carries the storage key, not the bytes), checks the bytes against the uploaded hash,
+parses it with [Docling](https://github.com/docling-project/docling) and stores Docling's
+document as JSON at `tenants/<tenant>/parsed/<sha256>.docling.json`. Docling keeps the structure
+(headings, sections, tables, pages) that chunking uses. PDFs go through Docling's layout model;
+DOCX and HTML are read from their markup. Files that can't be parsed are logged and skipped.
+
+PyTorch comes from its CPU-only index (see `pyproject.toml`); Docling downloads its models to
+`~/.cache/huggingface` on first use.
+
 ```bash
 uv sync
 uv run atlas-ingest   # consumes until Ctrl+C / SIGTERM
@@ -30,6 +40,11 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_KAFKA_GROUP_ID`          | `atlas-ingest`          |
 | `ATLAS_INGEST_DOCUMENT_EVENTS_TOPIC`   | `atlas.document.events` |
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
+| `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
+
+S3 settings are shared with core: `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and
+`S3_BUCKET_DOCUMENTS`, read from the repo-root `.env` (each can be overridden with an
+`ATLAS_INGEST_` prefix).
 
 With Docker Desktop on Linux, set `TESTCONTAINERS_RYUK_DISABLED=true` if Testcontainers can't
 mount the Docker socket for its cleanup container.
