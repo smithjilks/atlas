@@ -33,17 +33,26 @@ databaseChangeLog:
       rollback:
         - dropTable: { tableName: outbox_events }
 
-  # Debezium streams this publication. Created here, by the table owner, so the replication role
-  # Debezium connects as needs no ownership or create rights.
+  # Debezium streams the atlas_outbox publication. The database may already have it, empty, so
+  # Debezium can start before this migration runs; then the table is added to it. Either way it is
+  # done by the table owner, so the replication role Debezium connects as needs no extra rights.
   - changeSet:
       id: 008-outbox-publication
       author: atlas
       changes:
         - sql:
-            sql: create publication atlas_outbox for table outbox_events with (publish = 'insert');
+            splitStatements: false
+            sql: >-
+              do $$ begin
+                if exists (select 1 from pg_publication where pubname = 'atlas_outbox') then
+                  alter publication atlas_outbox add table outbox_events;
+                else
+                  create publication atlas_outbox for table outbox_events with (publish = 'insert');
+                end if;
+              end $$;
       rollback:
         - sql:
-            sql: drop publication atlas_outbox;
+            sql: alter publication atlas_outbox drop table outbox_events;
 
   - changeSet:
       id: 008-outbox-purge
