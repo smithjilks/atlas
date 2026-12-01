@@ -47,3 +47,10 @@ export type Invitation = {
   createdAt: string
   expiresAt: string
 }
+
+export type InvitationPreview = {
+  tenantName: string
+  email: string
+  role: Role
+  status: "PENDING" | "EXPIRED" | "ACCEPTED"
+}
