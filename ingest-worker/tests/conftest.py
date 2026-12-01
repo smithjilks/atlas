@@ -133,3 +133,27 @@ def _wait_for_ingest_role(db: Database) -> None:
             if time.monotonic() > deadline:
                 raise
             time.sleep(0.5)
+
+
+QDRANT_IMAGE = "qdrant/qdrant:v1.20.2"
+
+
+@pytest.fixture(scope="session")
+def qdrant_url() -> Iterator[str]:
+    """Qdrant, the compose image."""
+    import urllib.request
+
+    container = DockerContainer(QDRANT_IMAGE).with_exposed_ports(6333)
+    with container:
+        url = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(6333)}"
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                with urllib.request.urlopen(f"{url}/readyz", timeout=2) as response:
+                    if response.status == 200:
+                        break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+            time.sleep(0.5)
+        yield url
