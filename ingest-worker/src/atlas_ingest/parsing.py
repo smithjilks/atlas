@@ -1,9 +1,15 @@
 """Turning a file into a structured document, with Docling."""
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from io import BytesIO
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+from atlas_ingest.chunking import Block
+
+if TYPE_CHECKING:
+    from docling_core.types.doc import DoclingDocument
 
 logger = logging.getLogger(__name__)
 
@@ -11,11 +17,13 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class ParsedDocument:
     """A parsed file: Docling's document as JSON (text with its structure: headings, sections,
-    tables, pages), plus a few numbers for status and logs."""
+    tables, pages), the same content as blocks in reading order for chunking, and a few numbers
+    for status and logs."""
 
     page_count: int
     text_length: int
     docling_json: bytes
+    blocks: tuple[Block, ...] = ()
 
 
 class UnparseableDocumentError(Exception):
@@ -64,4 +72,23 @@ class DoclingParser:
             page_count=document.num_pages(),
             text_length=len(text),
             docling_json=document.model_dump_json().encode(),
+            blocks=tuple(blocks_of(document)),
         )
+
+
+def blocks_of(document: "DoclingDocument") -> Iterable[Block]:
+    """The document's body as headings, text and tables, in reading order. Page headers and
+    footers, pictures and captions are left out; a table becomes Markdown."""
+    from docling_core.types.doc import DocItemLabel, SectionHeaderItem, TableItem, TextItem
+
+    for item, _ in document.iterate_items():
+        page = item.prov[0].page_no if getattr(item, "prov", None) else None
+        if isinstance(item, SectionHeaderItem):
+            yield Block("heading", item.text, page, level=item.level)
+        elif isinstance(item, TableItem):
+            yield Block("table", item.export_to_markdown(doc=document), page)
+        elif isinstance(item, TextItem):
+            if item.label == DocItemLabel.TITLE:
+                yield Block("heading", item.text, page, level=0)
+            elif item.label != DocItemLabel.CAPTION:
+                yield Block("text", item.text, page)
