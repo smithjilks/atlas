@@ -31,3 +31,11 @@ export type Session = {
   tenant?: TenantMembership
   tenants: TenantMembership[]
 }
+
+export type Member = {
+  userId: string
+  email: string
+  displayName: string
+  role: Role
+  joinedAt: string
+}
