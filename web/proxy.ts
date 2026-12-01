@@ -1,8 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server"
 
-import { SESSION_COOKIE } from "@/lib/auth/session-cookie-name"
+import {
+  deleteTokens,
+  REFRESH_COOKIE,
+  SESSION_COOKIE,
+  writeTokens,
+  type Tokens,
+} from "@/lib/auth/cookies"
+import { needsRefresh, refreshTokens } from "@/lib/auth/refresh"
 
-/** Pages anyone can open. Everything else needs a session cookie. */
+/** Pages anyone can open. Everything else needs a session. */
 const PUBLIC_PATHS = [
   "/sign-in",
   "/sign-up",
@@ -14,25 +21,58 @@ const PUBLIC_PATHS = [
 const SIGNED_OUT_ONLY = ["/sign-in", "/sign-up"]
 
 /**
- * Optimistic redirects from the cookie alone (no API call): signed-out visitors go to sign-in,
- * signed-in ones skip it. Pages still check the session with the API before showing data.
+ * Keeps the session fresh and makes optimistic redirects from the cookies (pages still check the
+ * session with the API before showing data):
+ * - an access token that is missing or about to expire is refreshed first; the new cookies go on
+ *   the response, and Next.js passes them to the page rendering this same request;
+ * - signed-out visitors go to sign-in and come back afterwards; signed-in ones skip it.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
-  const signedIn = request.cookies.has(SESSION_COOKIE)
+  const update = await refreshIfNeeded(request)
+  const signedIn =
+    update?.kind === "refreshed" ||
+    (update?.kind !== "rejected" && request.cookies.has(SESSION_COOKIE))
   const isPublic = PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   )
 
+  let response: NextResponse
   if (!signedIn && !isPublic) {
     const url = new URL("/sign-in", request.url)
     url.searchParams.set("next", pathname + search)
-    return NextResponse.redirect(url)
+    if (update?.kind === "rejected") {
+      url.searchParams.set("ended", "1")
+    }
+    response = NextResponse.redirect(url)
+  } else if (signedIn && SIGNED_OUT_ONLY.includes(pathname)) {
+    response = NextResponse.redirect(new URL("/", request.url))
+  } else {
+    response = NextResponse.next()
   }
-  if (signedIn && SIGNED_OUT_ONLY.includes(pathname)) {
-    return NextResponse.redirect(new URL("/", request.url))
+
+  if (update?.kind === "refreshed") {
+    writeTokens(response.cookies, update.tokens)
+  } else if (update?.kind === "rejected") {
+    deleteTokens(response.cookies)
   }
-  return NextResponse.next()
+  return response
+}
+
+async function refreshIfNeeded(
+  request: NextRequest
+): Promise<
+  { kind: "refreshed"; tokens: Tokens } | { kind: "rejected" } | undefined
+> {
+  const refreshToken = request.cookies.get(REFRESH_COOKIE)?.value
+  if (
+    !refreshToken ||
+    !needsRefresh(request.cookies.get(SESSION_COOKIE)?.value)
+  ) {
+    return undefined
+  }
+  const outcome = await refreshTokens(refreshToken)
+  return outcome.kind === "unavailable" ? undefined : outcome
 }
 
 export const config = {

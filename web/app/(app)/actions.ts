@@ -7,7 +7,7 @@ import { z } from "zod"
 import { api } from "@/lib/api/client"
 import { ApiError } from "@/lib/api/errors"
 import type { Session, TenantMembership } from "@/lib/api/types"
-import { storeToken } from "@/lib/auth/session-cookie"
+import { storeSession } from "@/lib/auth/session-cookie"
 import { formValues, invalid, type FormState } from "@/lib/forms"
 
 /** Tokens are scoped to one tenant, so switching gets a new token for the chosen one. */
@@ -16,7 +16,7 @@ async function enterTenant(tenantId: string) {
     method: "POST",
     body: { tenantId },
   })
-  await storeToken(session.accessToken!, session.expiresAt)
+  await storeSession(session)
 }
 
 export async function switchTenant(formData: FormData) {
