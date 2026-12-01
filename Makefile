@@ -10,7 +10,7 @@ PY_SERVICES := ai-service ingest-worker
 JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
-.PHONY: help env up down clean cdc-setup connector ps logs test lint fmt \
+.PHONY: help env up down clean cdc-setup connector ps logs seed test lint fmt \
         test-python lint-python fmt-python \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
@@ -41,6 +41,9 @@ cdc-setup: ## Create the Debezium role and publication in an existing database (
 
 connector: ## Show the outbox connector's status in Kafka Connect
 	@curl -fs http://localhost:$${CONNECT_PORT:-8083}/connectors/atlas-outbox/status; echo
+
+seed: ## Upload the sample documents into two workspaces (needs gateway, core and worker running)
+	python3 infra/seed/seed.py
 
 ps: ## Show infrastructure status
 	$(COMPOSE) ps
