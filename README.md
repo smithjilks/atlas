@@ -51,6 +51,10 @@ concerns, `core` owns the business data, and the Python services own the AI work
 nothing about authentication. Each service reads all of its configuration from
 environment variables, so the same image runs locally, in CI and in Kubernetes.
 
+Architecture decisions are recorded in [`docs/adr/`](docs/adr/); start with
+[ADR 0001](docs/adr/0001-architecture.md) for the service split and the internal structure of
+`core` (Spring Modulith modules with hexagonal layers, enforced by ArchUnit).
+
 ## Prerequisites
 
 - Docker with Compose v2
@@ -94,6 +98,7 @@ atlas/
 ├── ingest-worker/    Python ingestion worker
 ├── web/              Next.js front end
 ├── infra/            Kubernetes / Helm (later)
+├── docs/adr/         Architecture decision records
 ├── compose.yaml      Local infrastructure
 ├── Makefile          Developer commands
 └── .github/          CI workflows
