@@ -5,8 +5,6 @@ Companies upload PDFs, Confluence pages, Slack exports and code; employees chat 
 assistant that answers with citations and can take actions such as creating a Jira ticket
 or querying a SQL database. Multi-tenant: every company's data stays isolated.
 
-> Status: Day 1 of 15. The repository scaffold and local infrastructure are in place.
-
 ## Architecture
 
 ```mermaid
@@ -44,16 +42,12 @@ flowchart LR
 | `core/` | Spring Boot (MVC + JPA), Spring Modulith, Liquibase | Users, tenants, login, document uploads, outbox, conversations |
 | `ai-service/` | Python, FastAPI | All AI logic: retrieval, prompting, generation, agents, guardrails |
 | `ingest-worker/` | Python | Consumes document events, then parses, chunks, embeds and indexes |
-| `infra/` | Docker Compose (dev), Helm (Day 14) | Infrastructure as code |
+| `infra/` | Docker Compose (dev), Helm (Kubernetes) | Infrastructure as code |
 
 The design keeps responsibilities apart: the gateway only handles cross-cutting edge
 concerns, `core` owns the business data, and the Python services own the AI work and know
 nothing about authentication. Each service reads all of its configuration from
 environment variables, so the same image runs locally, in CI and in Kubernetes.
-
-Architecture decisions are recorded in [`docs/adr/`](docs/adr/); start with
-[ADR 0001](docs/adr/0001-architecture.md) for the service split and the internal structure of
-`core` (Spring Modulith modules with hexagonal layers, enforced by ArchUnit).
 
 ## Prerequisites
 

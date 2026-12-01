@@ -48,7 +48,7 @@ operational cost without independent scaling.
 ### Python services
 
 `ai-service` defines ports for the LLM provider, the vector store and the graph store, so
-models and stores can be swapped or routed (Day 12 model router, provider fallback).
+models and stores can be swapped or routed (model router, provider fallback).
 
 ### Enforcement
 

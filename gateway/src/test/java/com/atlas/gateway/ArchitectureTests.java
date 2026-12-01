@@ -9,7 +9,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
- * Architecture rules for the gateway (see docs/adr/0001-architecture.md). The gateway is a thin
+ * Architecture rules for the gateway. The gateway is a thin
  * reactive edge: no persistence, no blocking servlet stack, and no cycles between its packages.
  */
 @AnalyzeClasses(packages = "com.atlas.gateway", importOptions = ImportOption.DoNotIncludeTests.class)

@@ -1,6 +1,6 @@
 # Local development infrastructure for Atlas.
 # All config comes from .env (copy .env.example). Ports bind to 127.0.0.1 only.
-# Profiles: "graph" adds Neo4j (needed from Day 9). COMPOSE_PROFILES in .env controls what `make up` starts.
+# Profiles: "graph" adds Neo4j. COMPOSE_PROFILES in .env controls what `make up` starts.
 
 name: atlas
 
@@ -133,7 +133,7 @@ services:
 
   consul:
     image: hashicorp/consul:1.22.7
-    # Dev-mode agent: single node, in-memory, UI enabled. Kubernetes uses Service DNS instead (Day 14).
+    # Dev-mode agent: single node, in-memory, UI enabled. Kubernetes uses Service DNS instead.
     command: ["agent", "-dev", "-client=0.0.0.0", "-ui"]
     ports:
       - "127.0.0.1:${CONSUL_PORT:-8500}:8500"

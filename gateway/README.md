@@ -9,4 +9,4 @@ Spring Cloud Gateway (reactive): the single entry point for the web app.
 
 It holds no business logic and no database: anything about users, tenants or documents belongs in `core`.
 
-Generated with Spring Initializr (see the root README for the dependency list).
+Generated with Spring Initializr.

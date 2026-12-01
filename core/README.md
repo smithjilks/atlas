@@ -6,7 +6,6 @@ token issuing, document uploads, the transactional outbox and conversations.
 ## Architecture
 
 A modular monolith (Spring Modulith) with hexagonal layers inside each module.
-See [ADR 0001](../docs/adr/0001-architecture.md) for the reasoning.
 
 ```
 com.atlas.core
@@ -28,4 +27,4 @@ Boundaries are enforced by tests:
 
 Postgres schema changes are Liquibase changesets, and row-level security isolates tenants.
 
-Generated with Spring Initializr (see the root README for the dependency list).
+Generated with Spring Initializr.

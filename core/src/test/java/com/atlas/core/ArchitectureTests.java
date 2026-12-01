@@ -11,7 +11,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Layer rules inside each module (see docs/adr/0001-architecture.md). Dependencies point inward:
+ * Layer rules inside each module. Dependencies point inward:
  * web and infrastructure -> application -> domain. Spring Modulith (ModularityTests) checks the
  * boundaries between modules; these rules check the layers within them.
  *

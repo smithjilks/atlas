@@ -1,4 +1,4 @@
-"""Worker entry point. The Kafka consumer loop is added on Day 3."""
+"""Worker entry point."""
 
 import logging
 

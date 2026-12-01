@@ -5,7 +5,7 @@ import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.docs.Documenter;
 
 /**
- * Module boundaries (see docs/adr/0001-architecture.md). Each direct sub-package of
+ * Module boundaries. Each direct sub-package of
  * com.atlas.core is a module; other modules may use only its root package (its public API).
  */
 class ModularityTests {
