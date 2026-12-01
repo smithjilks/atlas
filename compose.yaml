@@ -13,18 +13,22 @@ x-healthcheck-defaults: &healthcheck-defaults
 services:
   postgres:
     image: postgres:18-alpine
+    # Logical decoding lets Debezium stream committed changes (the outbox) from the write-ahead log.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set in .env}
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       POSTGRES_APP_USER: ${POSTGRES_APP_USER:?set in .env}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set in .env}
+      POSTGRES_CDC_USER: ${POSTGRES_CDC_USER:?set in .env}
+      POSTGRES_CDC_PASSWORD: ${POSTGRES_CDC_PASSWORD:?set in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Postgres 18 images keep data under a versioned subdirectory of /var/lib/postgresql.
       - postgres-data:/var/lib/postgresql
-      # Creates the non-superuser application role on first start.
+      # Creates the application role and the change data capture role on first start.
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       <<: *healthcheck-defaults
@@ -95,6 +99,65 @@ services:
     healthcheck:
       <<: *healthcheck-defaults
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+
+  # One-shot job: creates the topics Atlas uses, with their partition counts, then exits.
+  # Partitions are the unit of consumer parallelism; keys (document ids) keep one document's
+  # events in one partition, in order.
+  kafka-init:
+    image: apache/kafka:4.1.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+        --topic atlas.document.events --partitions 3 --replication-factor 1
+    restart: "no"
+
+  # Kafka Connect with the Debezium connectors. Streams the outbox table to Kafka (see
+  # infra/debezium). Connect keeps its own config, offsets and status in Kafka topics.
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: atlas-connect
+      CONFIG_STORAGE_TOPIC: atlas.connect.configs
+      OFFSET_STORAGE_TOPIC: atlas.connect.offsets
+      STATUS_STORAGE_TOPIC: atlas.connect.statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      # Lets connector configs refer to ${env:NAME}, so secrets aren't stored in Kafka.
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_CDC_USER: ${POSTGRES_CDC_USER}
+      POSTGRES_CDC_PASSWORD: ${POSTGRES_CDC_PASSWORD}
+    ports:
+      - "127.0.0.1:${CONNECT_PORT:-8083}:8083"
+    healthcheck:
+      <<: *healthcheck-defaults
+      start_period: 40s
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/connectors > /dev/null || exit 1"]
+
+  # One-shot job: registers the outbox connector with Connect (idempotent), then exits.
+  connect-init:
+    image: curlimages/curl:8.17.0
+    depends_on:
+      connect:
+        condition: service_healthy
+    volumes:
+      - ./infra/debezium:/debezium:ro
+    entrypoint: ["/bin/sh", "/debezium/register.sh"]
+    restart: "no"
 
   # S3-compatible object storage. RustFS replaces MinIO, whose community images are no longer
   # published. Apps only use the S3 API (S3_* env vars), so the backend can be swapped freely.
