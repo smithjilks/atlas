@@ -5,6 +5,7 @@ import com.atlas.core.documents.domain.Document.StoredFile;
 import com.atlas.core.documents.domain.DocumentFormat;
 import com.atlas.core.documents.domain.DocumentRepository;
 import com.atlas.core.shared.Ids;
+import com.atlas.core.shared.Outbox;
 import com.atlas.core.shared.Sessions;
 import java.time.Clock;
 import java.util.List;
@@ -30,12 +31,14 @@ public class DocumentService {
 
     private final DocumentRepository documents;
     private final FileStore files;
+    private final Outbox outbox;
     private final TransactionOperations transactions;
     private final Clock clock = Clock.systemUTC();
 
-    DocumentService(DocumentRepository documents, FileStore files, TransactionOperations transactions) {
+    DocumentService(DocumentRepository documents, FileStore files, Outbox outbox, TransactionOperations transactions) {
         this.documents = documents;
         this.files = files;
+        this.outbox = outbox;
         this.transactions = transactions;
     }
 
@@ -55,8 +58,17 @@ public class DocumentService {
         var file = new StoredFile(filename, format, upload.sizeBytes(), hash, storageKey(tenantId, hash));
         files.put(file.storageKey(), format.contentType(), file.sizeBytes(), upload.content());
         try {
-            var document = transactions.execute(status ->
-                    documents.add(Document.uploaded(Ids.newId(), tenantId, file, session.userId(), clock.instant())));
+            var document = transactions.execute(status -> {
+                var added = documents.add(
+                        Document.uploaded(Ids.newId(), tenantId, file, session.userId(), clock.instant()));
+                outbox.publish(
+                        tenantId,
+                        DocumentUploaded.AGGREGATE_TYPE,
+                        added.id().toString(),
+                        DocumentUploaded.EVENT_TYPE,
+                        DocumentUploaded.of(added));
+                return added;
+            });
             return new Upload(document, true);
         } catch (DataIntegrityViolationException e) {
             // The same file was uploaded concurrently and the other request recorded it first.

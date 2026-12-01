@@ -1,16 +1,21 @@
 package com.atlas.core.documents;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.core.TestBucket;
 import com.atlas.core.TestcontainersConfiguration;
+import com.atlas.core.shared.Outbox;
 import com.jayway.jsonpath.JsonPath;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,9 +29,10 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Uploading documents over HTTP: storage, duplicates, permissions and tenant isolation. */
+/** Uploading documents over HTTP: storage, the outbox event, duplicates, permissions and tenant isolation. */
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
 @SpringBootTest
@@ -44,6 +50,9 @@ class DocumentUploadTests {
 
     @Autowired
     TestBucket bucket;
+
+    @Autowired
+    Outbox outbox;
 
     @Test
     void anEditorUploadsAFileThatIsStoredAndRecorded() throws Exception {
@@ -80,6 +89,37 @@ class DocumentUploadTests {
                 .extractingPath("$")
                 .asArray()
                 .hasSize(1);
+    }
+
+    @Test
+    void anUploadPublishesOneDocumentUploadedEventThroughTheOutbox() throws Exception {
+        var team = Team.create(this, "Soylent");
+        var bytes = uniquePdf();
+
+        var id = id(upload(team.admin().token(), "manual.pdf", PDF, bytes));
+        upload(team.admin().token(), "manual.pdf", PDF, bytes);
+
+        var events = outboxEvents(id);
+        assertThat(events).hasSize(1);
+        var event = events.getFirst();
+        assertThat(event.get("aggregate_type")).isEqualTo("document");
+        assertThat(event.get("event_type")).isEqualTo("DocumentUploaded");
+        assertThat(event.get("tenant_id")).isEqualTo(team.tenantId().toString());
+        var payload = event.get("payload");
+        assertThat((Integer) JsonPath.read(payload, "$.version")).isEqualTo(1);
+        assertThat((String) JsonPath.read(payload, "$.documentId")).isEqualTo(id.toString());
+        assertThat((String) JsonPath.read(payload, "$.tenantId"))
+                .isEqualTo(team.tenantId().toString());
+        assertThat((String) JsonPath.read(payload, "$.contentHash")).isEqualTo(sha256(bytes));
+        assertThat((String) JsonPath.read(payload, "$.storageKey"))
+                .isEqualTo("tenants/%s/documents/%s".formatted(team.tenantId(), sha256(bytes)));
+        assertThat((String) JsonPath.read(payload, "$.contentType")).isEqualTo(PDF);
+    }
+
+    @Test
+    void theOutboxOnlyWritesInsideATransaction() {
+        assertThatThrownBy(() -> outbox.publish(UUID.randomUUID(), "document", "x", "Test", Map.of()))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
@@ -204,6 +244,28 @@ class DocumentUploadTests {
                         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
                 var statement = connection.createStatement()) {
             statement.executeUpdate(sql);
+        }
+    }
+
+    private List<Map<String, String>> outboxEvents(UUID documentId) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var statement = connection.prepareStatement("""
+                        select tenant_id, aggregate_type, event_type, payload from outbox_events
+                        where aggregate_id = ?
+                        """)) {
+            statement.setString(1, documentId.toString());
+            var events = new ArrayList<Map<String, String>>();
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    events.add(Map.of(
+                            "tenant_id", rows.getString("tenant_id"),
+                            "aggregate_type", rows.getString("aggregate_type"),
+                            "event_type", rows.getString("event_type"),
+                            "payload", rows.getString("payload")));
+                }
+            }
+            return events;
         }
     }
 
