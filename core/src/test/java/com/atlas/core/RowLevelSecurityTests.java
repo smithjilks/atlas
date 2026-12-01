@@ -68,12 +68,18 @@ class RowLevelSecurityTests {
                       (gen_random_uuid(), '%s', '%s', 'hash-alice-refresh', now(), now() + interval '7 days'),
                       (gen_random_uuid(), '%s', '%s', 'hash-bob-refresh', now(), now() + interval '7 days')
                     """.formatted(ALICE_SESSION, ALICE, BOB_SESSION, BOB));
+            statement.executeUpdate("""
+                    insert into documents (id, tenant_id, filename, content_type, size_bytes, content_hash,
+                                           storage_key, status, created_at, updated_at) values
+                      (gen_random_uuid(), '%s', 'acme.pdf', 'application/pdf', 1, repeat('a', 64), 'k1', 'UPLOADED', now(), now()),
+                      (gen_random_uuid(), '%s', 'globex.pdf', 'application/pdf', 1, repeat('a', 64), 'k2', 'UPLOADED', now(), now())
+                    """.formatted(ACME, GLOBEX));
         }
     }
 
     @Test
     void withoutASessionNothingIsVisible() throws SQLException {
-        for (var table : List.of("tenants", "users", "memberships", "invitations")) {
+        for (var table : List.of("tenants", "users", "memberships", "invitations", "documents")) {
             assertThat(query(null, null, "select count(*) from " + table))
                     .as(table)
                     .containsExactly("0");
@@ -163,6 +169,21 @@ class RowLevelSecurityTests {
                         ALICE,
                         "update sign_in_sessions set revoked_at = now() where id = '%s'".formatted(BOB_SESSION)))
                 .isZero();
+    }
+
+    @Test
+    void documentsAreVisibleOnlyInTheirTenant() throws SQLException {
+        // Alice belongs to both tenants, but a token for Acme shows only Acme's documents.
+        assertThat(query(ACME, ALICE, "select filename from documents")).containsExactly("acme.pdf");
+        assertThat(query(GLOBEX, ALICE, "select filename from documents")).containsExactly("globex.pdf");
+        assertThat(query(null, ALICE, "select filename from documents")).isEmpty();
+        assertThat(update(ACME, ALICE, "update documents set status = 'FAILED' where filename = 'globex.pdf'"))
+                .isZero();
+        assertThatThrownBy(() -> update(ACME, ALICE, """
+                        insert into documents (id, tenant_id, filename, content_type, size_bytes, content_hash,
+                                               storage_key, status, created_at, updated_at)
+                        values (gen_random_uuid(), '%s', 'x.pdf', 'application/pdf', 1, repeat('b', 64), 'k', 'UPLOADED', now(), now())
+                        """.formatted(GLOBEX))).hasMessageContaining("row-level security");
     }
 
     @Test

@@ -1,0 +1,58 @@
+# Documents uploaded to a tenant's knowledge base. The file itself lives in object storage under
+# storage_key; the row holds what the app needs to list it and track its processing. A tenant
+# holds each file once: the SHA-256 of its bytes is unique per tenant, so uploading the same file
+# again finds the existing document instead of processing it twice.
+databaseChangeLog:
+  - changeSet:
+      id: 007-documents
+      author: atlas
+      changes:
+        - createTable:
+            tableName: documents
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: documents_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column: { name: filename, type: text, constraints: { nullable: false } }
+              - column: { name: content_type, type: text, constraints: { nullable: false } }
+              - column: { name: size_bytes, type: bigint, constraints: { nullable: false } }
+              - column: { name: content_hash, type: text, constraints: { nullable: false } }
+              - column: { name: storage_key, type: text, constraints: { nullable: false } }
+              - column: { name: status, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: failure_reason, type: text }
+              - column: { name: uploaded_by, type: uuid }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: updated_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: documents_uploaded_by_fk
+            baseTableName: documents
+            baseColumnNames: uploaded_by
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - sql:
+            sql: >-
+              alter table documents add constraint documents_one_copy_per_tenant unique (tenant_id, content_hash);
+              alter table documents add constraint documents_status_valid check (status in ('UPLOADED', 'PARSED', 'FAILED'));
+              alter table documents add constraint documents_size_positive check (size_bytes > 0);
+              alter table documents add constraint documents_content_hash_sha256 check (content_hash ~ '^[0-9a-f]{64}$');
+              create index documents_tenant_created on documents (tenant_id, created_at desc);
+      rollback:
+        - dropTable: { tableName: documents }
+
+  - changeSet:
+      id: 007-documents-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table documents enable row level security;
+              create policy documents_in_tenant on documents for all
+                using (tenant_id = app_current_tenant()) with check (tenant_id = app_current_tenant());
+      rollback:
+        - sql:
+            sql: >-
+              drop policy documents_in_tenant on documents;
+              alter table documents disable row level security;

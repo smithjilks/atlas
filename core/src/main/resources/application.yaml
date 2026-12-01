@@ -18,6 +18,11 @@ spring:
     port: ${MAIL_PORT:1025}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+  servlet:
+    multipart:
+      # Uploads larger than this are refused with 413. The gateway passes bodies through as they are.
+      max-file-size: ${ATLAS_DOCUMENTS_MAX_SIZE:50MB}
+      max-request-size: ${ATLAS_DOCUMENTS_MAX_SIZE:50MB}
   mvc:
     problemdetails:
       enabled: true
@@ -59,6 +64,14 @@ atlas:
     valid-for: ${ATLAS_INVITATIONS_VALID_FOR:7d}
     # Signs invite links. The default is for development only and is logged as such.
     secret: ${ATLAS_INVITATIONS_SECRET:dev-only-invitation-secret-change-me}
+  storage:
+    # Any S3-compatible store. Development uses RustFS from compose.
+    endpoint: ${S3_ENDPOINT:http://localhost:${S3_PORT:9000}}
+    region: ${S3_REGION:us-east-1}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    bucket: ${S3_BUCKET_DOCUMENTS:atlas-documents}
+    path-style: ${S3_PATH_STYLE:true}
   web:
     # The web app; invite links point here.
     base-url: ${ATLAS_WEB_BASE_URL:http://localhost:3000}
