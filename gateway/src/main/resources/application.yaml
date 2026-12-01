@@ -9,6 +9,15 @@ spring:
     consul:
       host: ${CONSUL_HOST:localhost}
       port: ${CONSUL_PORT:8500}
+    gateway:
+      server:
+        webflux:
+          routes:
+            # lb:// resolves the service through discovery (Consul) and load-balances across instances.
+            - id: core
+              uri: lb://core
+              predicates:
+                - Path=/api/**
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -16,6 +25,12 @@ spring:
 
 server:
   port: ${GATEWAY_PORT:8080}
+
+atlas:
+  auth:
+    issuer: ${ATLAS_AUTH_ISSUER:atlas}
+    # Host is a service id, resolved through discovery like the routes.
+    jwk-set-uri: ${ATLAS_AUTH_JWK_SET_URI:http://core/.well-known/jwks.json}
 
 management:
   endpoints:
