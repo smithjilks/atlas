@@ -1,0 +1,38 @@
+# Invitations to join a tenant with a role. Only a SHA-256 hash of the emailed token is stored,
+# so a database leak can't be used to accept invites. Accepted invites are kept for the audit
+# trail; at most one pending invite exists per tenant and email.
+databaseChangeLog:
+  - changeSet:
+      id: 004-invitations
+      author: atlas
+      changes:
+        - createTable:
+            tableName: invitations
+            columns:
+              - column: { name: id, type: uuid, defaultValueComputed: uuidv7(), constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: invitations_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column: { name: email, type: text, constraints: { nullable: false } }
+              - column: { name: role, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: token_hash, type: text, constraints: { nullable: false, unique: true, uniqueConstraintName: invitations_token_hash_key } }
+              - column: { name: invited_by, type: uuid }
+              - column: { name: created_at, type: timestamp with time zone, defaultValueComputed: now(), constraints: { nullable: false } }
+              - column: { name: expires_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: accepted_at, type: timestamp with time zone }
+        - addForeignKeyConstraint:
+            constraintName: invitations_invited_by_fk
+            baseTableName: invitations
+            baseColumnNames: invited_by
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - sql:
+            sql: >-
+              alter table invitations add constraint invitations_email_lower_case check (email = lower(email));
+              alter table invitations add constraint invitations_role_valid check (role in ('ADMIN', 'EDITOR', 'MEMBER'));
+              create unique index invitations_one_pending_per_email
+                on invitations (tenant_id, email) where accepted_at is null;
+      rollback:
+        - dropTable: { tableName: invitations }

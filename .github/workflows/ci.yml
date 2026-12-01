@@ -50,6 +50,7 @@ jobs:
             core:
               - *shared
               - core/**
+              - infra/postgres/**
             ai-service:
               - *shared
               - ai-service/**

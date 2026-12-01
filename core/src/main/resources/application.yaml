@@ -10,8 +10,9 @@ spring:
       enabled: true
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:atlas}
-    username: ${POSTGRES_USER:atlas}
-    password: ${POSTGRES_PASSWORD:}
+    # The app logs in as a role that can't bypass row-level security; only migrations use the owner.
+    username: ${POSTGRES_APP_USER:atlas_app}
+    password: ${POSTGRES_APP_PASSWORD:}
   jpa:
     open-in-view: false
     hibernate:
@@ -19,6 +20,11 @@ spring:
       ddl-auto: validate
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
+    url: ${spring.datasource.url}
+    user: ${POSTGRES_USER:atlas}
+    password: ${POSTGRES_PASSWORD:}
+    parameters:
+      app_role: ${POSTGRES_APP_USER:atlas_app}
   cloud:
     consul:
       host: ${CONSUL_HOST:localhost}
