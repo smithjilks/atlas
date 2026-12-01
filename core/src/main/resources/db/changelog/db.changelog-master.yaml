@@ -3,3 +3,12 @@ databaseChangeLog:
   - include:
       file: changes/001-event-publication.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/002-app-role-grants.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/003-tenants-users-memberships.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/004-invitations.yaml
+      relativeToChangelogFile: true

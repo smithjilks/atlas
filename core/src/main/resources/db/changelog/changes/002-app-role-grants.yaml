@@ -1,0 +1,29 @@
+# The application logs in as ${app_role}, a role that is not the table owner and cannot bypass
+# row-level security. Migrations run as the owner and grant it data access (no DDL).
+# Default privileges cover every table later changesets create. Liquibase's own tables are left out.
+databaseChangeLog:
+  - changeSet:
+      id: 002-app-role-grants
+      author: atlas
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: >-
+            Database role ${app_role} does not exist. It is created when the Postgres volume is
+            first initialised (infra/postgres/init); recreate the volume or create the role by hand.
+        - sqlCheck:
+            expectedResult: 1
+            sql: select count(*) from pg_roles where rolname = '${app_role}'
+      changes:
+        - sql:
+            sql: >-
+              grant usage on schema public to ${app_role};
+              grant select, insert, update, delete on event_publication, event_publication_archive to ${app_role};
+              alter default privileges in schema public
+                grant select, insert, update, delete on tables to ${app_role};
+      rollback:
+        - sql:
+            sql: >-
+              alter default privileges in schema public
+                revoke select, insert, update, delete on tables from ${app_role};
+              revoke select, insert, update, delete on event_publication, event_publication_archive from ${app_role};
+              revoke usage on schema public from ${app_role};

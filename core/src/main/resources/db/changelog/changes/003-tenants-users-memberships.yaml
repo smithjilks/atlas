@@ -1,0 +1,77 @@
+# Accounts and tenants. A user is a global account; memberships give it a role in each tenant it
+# belongs to (ADMIN, EDITOR or MEMBER). Permissions are derived from the role in application code.
+# Emails are stored lower-case so uniqueness is case-insensitive. Ids default to UUIDv7
+# (time-ordered, so new rows land at the end of the primary-key index).
+databaseChangeLog:
+  - changeSet:
+      id: 003-tenants
+      author: atlas
+      changes:
+        - createTable:
+            tableName: tenants
+            columns:
+              - column: { name: id, type: uuid, defaultValueComputed: uuidv7(), constraints: { primaryKey: true, nullable: false } }
+              - column: { name: name, type: text, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, defaultValueComputed: now(), constraints: { nullable: false } }
+        - sql:
+            sql: alter table tenants add constraint tenants_name_not_blank check (length(trim(name)) > 0)
+      rollback:
+        - dropTable: { tableName: tenants }
+
+  - changeSet:
+      id: 003-users
+      author: atlas
+      changes:
+        - createTable:
+            tableName: users
+            columns:
+              - column: { name: id, type: uuid, defaultValueComputed: uuidv7(), constraints: { primaryKey: true, nullable: false } }
+              - column: { name: email, type: text, constraints: { nullable: false, unique: true, uniqueConstraintName: users_email_key } }
+              - column: { name: display_name, type: text, constraints: { nullable: false } }
+              - column: { name: password_hash, type: text, constraints: { nullable: false } }
+              # Tenant the user worked in last; login issues a token for it. Cleared if the tenant goes.
+              - column: { name: last_tenant_id, type: uuid }
+              - column: { name: created_at, type: timestamp with time zone, defaultValueComputed: now(), constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: users_last_tenant_fk
+            baseTableName: users
+            baseColumnNames: last_tenant_id
+            referencedTableName: tenants
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - sql:
+            sql: alter table users add constraint users_email_lower_case check (email = lower(email))
+      rollback:
+        - dropTable: { tableName: users }
+
+  - changeSet:
+      id: 003-memberships
+      author: atlas
+      changes:
+        - createTable:
+            tableName: memberships
+            columns:
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: memberships_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column:
+                  name: user_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: memberships_user_fk, references: users(id), deleteCascade: true }
+              - column: { name: role, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, defaultValueComputed: now(), constraints: { nullable: false } }
+        - addPrimaryKey:
+            tableName: memberships
+            columnNames: tenant_id, user_id
+            constraintName: memberships_pkey
+        # The primary key serves lookups by tenant; this one serves "which tenants is this user in".
+        - createIndex:
+            tableName: memberships
+            indexName: memberships_user_id_idx
+            columns:
+              - column: { name: user_id }
+        - sql:
+            sql: alter table memberships add constraint memberships_role_valid check (role in ('ADMIN', 'EDITOR', 'MEMBER'))
+      rollback:
+        - dropTable: { tableName: memberships }
