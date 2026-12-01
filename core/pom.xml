@@ -56,10 +56,12 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
-		<!-- Object storage through the S3 API (RustFS in development, any S3-compatible store in production). -->
+		<!-- Object storage through the S3 API (RustFS in development, any S3-compatible store in production).
+		     Versioned directly: importing the AWS SDK BOM breaks Qodana's Maven import of this project. -->
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>s3</artifactId>
+			<version>${awssdk.version}</version>
 		</dependency>
 		<!-- Templates for email only (HTML and plain text); the API itself renders JSON. -->
 		<dependency>
@@ -171,13 +173,6 @@
 				<groupId>org.springframework.cloud</groupId>
 				<artifactId>spring-cloud-dependencies</artifactId>
 				<version>${spring-cloud.version}</version>
-				<type>pom</type>
-				<scope>import</scope>
-			</dependency>
-			<dependency>
-				<groupId>software.amazon.awssdk</groupId>
-				<artifactId>bom</artifactId>
-				<version>${awssdk.version}</version>
 				<type>pom</type>
 				<scope>import</scope>
 			</dependency>
