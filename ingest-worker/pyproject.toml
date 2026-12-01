@@ -5,6 +5,7 @@ description = "Atlas ingestion worker: parses, chunks and indexes documents."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "confluent-kafka>=2.16",
     "pydantic-settings>=2.6",
 ]
 
@@ -16,6 +17,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "testcontainers[kafka]>=4.15",
 ]
 
 [build-system]
