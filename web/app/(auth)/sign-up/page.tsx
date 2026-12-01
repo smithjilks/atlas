@@ -26,7 +26,11 @@ export default async function SignUpPage({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-2xl text-heading">
+        <CardTitle
+          role="heading"
+          aria-level={1}
+          className="text-2xl text-heading"
+        >
           Create your account
         </CardTitle>
         <CardDescription>
