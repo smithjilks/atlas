@@ -1,19 +1,21 @@
+import Link from "next/link"
+
 import { Button } from "@/components/ui/button"
 
 export default function Page() {
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
-        </div>
-        <div className="font-mono text-xs text-muted-foreground">
-          (Press <kbd>d</kbd> to toggle dark mode)
-        </div>
-      </div>
-    </div>
+    <main className="flex min-h-svh flex-col items-start justify-center gap-6 px-4 sm:px-16">
+      <p className="text-sm text-muted-foreground">Atlas</p>
+      <h1 className="max-w-3xl text-display font-bold text-heading">
+        Answers from your company&apos;s documents, with citations.
+      </h1>
+      <p className="max-w-xl text-title text-muted-foreground">
+        The chat experience is on its way. In the meantime, the design system
+        shows the building blocks.
+      </p>
+      <Button asChild>
+        <Link href="/design-system">View the design system</Link>
+      </Button>
+    </main>
   )
 }
