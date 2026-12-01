@@ -3,6 +3,8 @@ package com.atlas.core.identity.infrastructure;
 import com.atlas.core.identity.domain.Account;
 import com.atlas.core.identity.domain.AccountRepository;
 import com.atlas.core.identity.domain.EmailAddress;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -28,6 +30,11 @@ class JpaAccountRepository implements AccountRepository {
     @Override
     public Optional<Account> findById(UUID id) {
         return accounts.findById(id);
+    }
+
+    @Override
+    public List<Account> findAllById(Collection<UUID> ids) {
+        return accounts.findAllById(ids);
     }
 
     @Override
