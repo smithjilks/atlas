@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -129,6 +131,19 @@ class JwtGatewayTests {
     void signingInNeedsNoToken() {
         client.post()
                 .uri("/api/auth/sign-in")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}")
+                .exchange()
+                .expectStatus()
+                .isOk();
+    }
+
+    /** The access token has usually expired by the time the client refreshes or signs out. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/auth/refresh", "/api/auth/sign-out"})
+    void refreshingAndSigningOutNeedNoToken(String path) {
+        client.post()
+                .uri(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{}")
                 .exchange()

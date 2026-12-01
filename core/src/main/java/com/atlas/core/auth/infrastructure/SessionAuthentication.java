@@ -1,8 +1,11 @@
 package com.atlas.core.auth.infrastructure;
 
+import com.atlas.core.auth.application.TokenIssuer;
 import com.atlas.core.shared.Session;
 import com.atlas.core.tenancy.Role;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
@@ -33,6 +36,16 @@ class SessionAuthentication extends AbstractAuthenticationToken {
 
     Session session() {
         return session;
+    }
+
+    /** The sign-in session the token was issued for; empty for tokens without one. */
+    Optional<UUID> signInSessionId() {
+        try {
+            return Optional.ofNullable(token.getClaimAsString(TokenIssuer.SESSION_CLAIM))
+                    .map(UUID::fromString);
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     @Override

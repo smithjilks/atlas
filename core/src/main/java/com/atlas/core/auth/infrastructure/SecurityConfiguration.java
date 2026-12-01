@@ -28,7 +28,12 @@ class SecurityConfiguration {
         http.csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests.requestMatchers(
-                                HttpMethod.POST, "/api/auth/sign-up", "/api/auth/sign-in", "/api/invitations/lookup")
+                                HttpMethod.POST,
+                                "/api/auth/sign-up",
+                                "/api/auth/sign-in",
+                                "/api/auth/refresh",
+                                "/api/auth/sign-out",
+                                "/api/invitations/lookup")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json")
                         .permitAll()

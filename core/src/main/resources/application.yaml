@@ -45,6 +45,11 @@ atlas:
   auth:
     issuer: ${ATLAS_AUTH_ISSUER:atlas}
     token-ttl: ${ATLAS_AUTH_TOKEN_TTL:15m}
+    # A refresh token lapses after this long unused; a sign-in ends after session-max-age regardless.
+    refresh-idle-timeout: ${ATLAS_AUTH_REFRESH_IDLE_TIMEOUT:7d}
+    session-max-age: ${ATLAS_AUTH_SESSION_MAX_AGE:30d}
+    # A used refresh token still works this long, for concurrent requests; later reuse ends the sign-in.
+    refresh-reuse-grace: ${ATLAS_AUTH_REFRESH_REUSE_GRACE:30s}
     # PEM locations (e.g. file:/run/secrets/atlas-auth.key). Unset in development: a key is generated.
     private-key: ${ATLAS_AUTH_PRIVATE_KEY:}
     public-key: ${ATLAS_AUTH_PUBLIC_KEY:}
