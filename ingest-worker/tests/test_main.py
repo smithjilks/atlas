@@ -1,7 +1,7 @@
 from atlas_ingest.config import Settings
 from atlas_ingest.main import build_consumer
 from tests.fakes import FakeMessage, FakeSource
-from tests.test_handler import CountingIngestion, MemoryLedger, delivery
+from tests.test_handler import CountingIngestion, MemoryLedger, RecordingPublisher, delivery
 
 
 def test_routes_document_uploaded_events_to_the_upload_handler() -> None:
@@ -9,7 +9,9 @@ def test_routes_document_uploaded_events_to_the_upload_handler() -> None:
     message = FakeMessage(value_=envelope.payload, headers_=[("eventType", b"DocumentUploaded")])
     source = FakeSource([message])
     ingestion, ledger = CountingIngestion(), MemoryLedger()
-    consumer = build_consumer(Settings(document_events_topic="docs"), ingestion, ledger, source)
+    publisher = RecordingPublisher()
+    settings = Settings(document_events_topic="docs", document_status_topic="status")
+    consumer = build_consumer(settings, ingestion, ledger, publisher, source)
     source.on_empty = consumer.stop
 
     consumer.run()
@@ -17,6 +19,7 @@ def test_routes_document_uploaded_events_to_the_upload_handler() -> None:
     assert source.subscribed == ["docs"]
     assert ingestion.calls == 1
     assert len(ledger.rows) == 1
+    assert publisher.statuses() == ["PARSED"]
     assert source.committed == [0]
 
 

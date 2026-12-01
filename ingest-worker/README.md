@@ -34,6 +34,21 @@ uv run pytest         # integration tests start Kafka in Docker (Testcontainers)
   the same document version. The record is written after the work, so a crash in between repeats
   the work (its output overwrites the same object) rather than losing it.
 
+## What it reports
+
+Once it has finished with a document version, the worker publishes a `DocumentStatusChanged`
+event on `atlas.document.status` (keyed by document id, same headers as above) and waits for
+Kafka to acknowledge it before recording the version as done. Core consumes it and marks the
+document `PARSED` (with its page count) or `FAILED` (with the reason).
+
+```json
+{"version": 1, "documentId": "…", "tenantId": "…", "contentHash": "…", "status": "PARSED",
+ "pageCount": 12, "reason": null, "occurredAt": "2026-12-02T09:00:00Z"}
+```
+
+A crash after publishing but before recording means the event can be published twice; core
+ignores news about a document that has already moved on.
+
 ## Database
 
 The worker has its own role (`POSTGRES_INGEST_USER`) and schema, `ingest`, in the shared Postgres;
@@ -57,6 +72,7 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_KAFKA_BOOTSTRAP_SERVERS` | `localhost:29092`       |
 | `ATLAS_INGEST_KAFKA_GROUP_ID`          | `atlas-ingest`          |
 | `ATLAS_INGEST_DOCUMENT_EVENTS_TOPIC`   | `atlas.document.events` |
+| `ATLAS_INGEST_DOCUMENT_STATUS_TOPIC`   | `atlas.document.status` |
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
 | `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
 

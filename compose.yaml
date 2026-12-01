@@ -104,7 +104,8 @@ services:
 
   # One-shot job: creates the topics Atlas uses, with their partition counts, then exits.
   # Partitions are the unit of consumer parallelism; keys (document ids) keep one document's
-  # events in one partition, in order.
+  # events in one partition, in order. Uploads go out on atlas.document.events; the worker
+  # reports back on atlas.document.status.
   kafka-init:
     image: apache/kafka:4.1.1
     depends_on:
@@ -113,8 +114,10 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
+        for topic in atlas.document.events atlas.document.status; do
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
-        --topic atlas.document.events --partitions 3 --replication-factor 1
+        --topic $$topic --partitions 3 --replication-factor 1 || exit 1;
+        done
     restart: "no"
 
   # Kafka Connect with the Debezium connectors. Streams the outbox table to Kafka (see
