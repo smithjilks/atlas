@@ -11,6 +11,7 @@ from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.kafka_consumer import EventConsumer, MessageSource, kafka_source
 from atlas_ingest.ledger import Ledger, PostgresLedger, migrate
 from atlas_ingest.parsing import DoclingParser
+from atlas_ingest.publisher import EventPublisher, KafkaPublisher
 from atlas_ingest.storage import S3ObjectStore
 
 logger = logging.getLogger(__name__)
@@ -31,9 +32,11 @@ def build_consumer(
     settings: Settings,
     ingestion: DocumentIngestion,
     ledger: Ledger,
+    publisher: EventPublisher,
     source: MessageSource | None = None,
 ) -> EventConsumer:
-    dispatcher = EventDispatcher({DocumentUploaded.EVENT_TYPE: UploadHandler(ingestion, ledger)})
+    handler = UploadHandler(ingestion, ledger, publisher, settings.document_status_topic)
+    dispatcher = EventDispatcher({DocumentUploaded.EVENT_TYPE: handler})
     return EventConsumer(
         source or kafka_source(settings.kafka_bootstrap_servers, settings.kafka_group_id),
         settings.document_events_topic,
@@ -50,7 +53,8 @@ def main(settings: Settings | None = None) -> None:
     logger.info("%s started (environment=%s)", settings.service_name, settings.environment)
     migrate(settings.migrations_url)
     ledger = PostgresLedger(settings.database_conninfo)
-    consumer = build_consumer(settings, build_ingestion(settings), ledger)
+    publisher = KafkaPublisher(settings.kafka_bootstrap_servers)
+    consumer = build_consumer(settings, build_ingestion(settings), ledger, publisher)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: consumer.stop())
     try:

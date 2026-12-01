@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = "localhost:29092"
     kafka_group_id: str = "atlas-ingest"
     document_events_topic: str = "atlas.document.events"
+    # What became of each document, for core.
+    document_status_topic: str = "atlas.document.status"
+    # Events the worker gave up on, kept for inspection and replay.
+    dead_letter_topic: str = "atlas.document.events.dlq"
     poll_timeout_seconds: float = 1.0
 
     # Object storage (S3 API), where core stores uploads and the worker stores parsed output.

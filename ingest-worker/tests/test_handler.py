@@ -1,4 +1,5 @@
 import hashlib
+import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -20,6 +21,24 @@ class MemoryLedger:
 
     def record(self, processed: Processed) -> None:
         self.rows.setdefault((processed.document_id, processed.content_hash), processed)
+
+
+class RecordingPublisher:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.sent: list[tuple[str, str | None, dict, dict[str, str]]] = []
+
+    def publish(self, topic: str, key: str | None, value: bytes, headers: dict[str, str]) -> None:
+        if self.error:
+            raise self.error
+        self.sent.append((topic, key, json.loads(value), headers))
+
+    def statuses(self) -> list[str]:
+        return [value["status"] for _, _, value, _ in self.sent]
+
+
+def handler_for(ingestion, ledger, publisher=None) -> UploadHandler:
+    return UploadHandler(ingestion, ledger, publisher or RecordingPublisher(), "status")
 
 
 class CountingIngestion:
@@ -60,7 +79,7 @@ def delivery(event_id: str = "evt-1", content: bytes = b"file") -> Envelope:
 
 def test_a_redelivered_event_is_processed_once() -> None:
     ingestion, ledger = CountingIngestion(), MemoryLedger()
-    handler = UploadHandler(ingestion, ledger)
+    handler = handler_for(ingestion, ledger)
 
     handler(delivery("evt-1"))
     handler(delivery("evt-1"))
@@ -74,7 +93,7 @@ def test_a_redelivered_event_is_processed_once() -> None:
 
 def test_new_content_for_the_same_document_is_processed_again() -> None:
     ingestion, ledger = CountingIngestion(), MemoryLedger()
-    handler = UploadHandler(ingestion, ledger)
+    handler = handler_for(ingestion, ledger)
 
     handler(delivery(content=b"v1"))
     handler(delivery(content=b"v2"))
@@ -85,7 +104,7 @@ def test_new_content_for_the_same_document_is_processed_again() -> None:
 def test_an_unparseable_document_is_recorded_as_failed_and_not_retried() -> None:
     ingestion = CountingIngestion(UnparseableDocumentError("corrupt"))
     ledger = MemoryLedger()
-    handler = UploadHandler(ingestion, ledger)
+    handler = handler_for(ingestion, ledger)
 
     handler(delivery())
     handler(delivery())
@@ -99,6 +118,43 @@ def test_other_errors_propagate_and_record_nothing() -> None:
     ledger = MemoryLedger()
 
     with pytest.raises(ConnectionError):
-        UploadHandler(CountingIngestion(ConnectionError("storage down")), ledger)(delivery())
+        handler_for(CountingIngestion(ConnectionError("storage down")), ledger)(delivery())
+
+    assert ledger.rows == {}
+
+
+def test_reports_a_parsed_document_to_core() -> None:
+    publisher = RecordingPublisher()
+    envelope = delivery()
+
+    handler_for(CountingIngestion(), MemoryLedger(), publisher)(envelope)
+
+    ((topic, key, value, headers),) = publisher.sent
+    assert (topic, key) == ("status", "01a23390-0749-7611-9451-da0dd7b93da0")
+    assert value["status"] == "PARSED"
+    assert value["pageCount"] == 1
+    assert value["contentHash"] == hashlib.sha256(b"file").hexdigest()
+    assert headers["eventType"] == "DocumentStatusChanged"
+    assert headers["tenantId"] == value["tenantId"]
+
+
+def test_reports_a_failed_document_with_its_reason() -> None:
+    publisher = RecordingPublisher()
+
+    handler_for(CountingIngestion(UnparseableDocumentError("corrupt")), MemoryLedger(), publisher)(
+        delivery()
+    )
+
+    ((_, _, value, _),) = publisher.sent
+    assert (value["status"], value["reason"]) == ("FAILED", "corrupt")
+
+
+def test_nothing_is_recorded_until_kafka_has_the_news() -> None:
+    ledger = MemoryLedger()
+
+    with pytest.raises(ConnectionError):
+        handler_for(CountingIngestion(), ledger, RecordingPublisher(ConnectionError("down")))(
+            delivery()
+        )
 
     assert ledger.rows == {}

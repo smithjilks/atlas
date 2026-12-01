@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import ClassVar
+from typing import ClassVar, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -46,3 +46,27 @@ class DocumentUploaded(BaseModel):
     content_hash: str
     storage_key: str
     uploaded_at: datetime
+
+
+class DocumentStatusChanged(BaseModel):
+    """What became of a document version: parsed, or given up on. Consumed by core.
+
+    Part of the contract with core; add fields freely, but bump ``version`` before renaming or
+    removing one.
+    """
+
+    model_config = ConfigDict(alias_generator=to_camel, frozen=True, populate_by_name=True)
+
+    EVENT_TYPE: ClassVar[str] = "DocumentStatusChanged"
+
+    version: int = 1
+    document_id: UUID
+    tenant_id: UUID
+    content_hash: str
+    status: Literal["PARSED", "FAILED"]
+    page_count: int | None = None
+    reason: str | None = None
+    occurred_at: datetime
+
+    def to_json(self) -> bytes:
+        return self.model_dump_json(by_alias=True).encode()
