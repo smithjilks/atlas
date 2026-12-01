@@ -27,11 +27,12 @@ export const getSession = cache(async (): Promise<Session | null> => {
   }
 })
 
-/** The session, or a redirect to sign-in that comes back to `returnTo` afterwards. */
+/** The session, or a redirect to sign in again that comes back to `returnTo` afterwards. */
 export async function requireSession(returnTo = "/"): Promise<Session> {
   const session = await getSession()
   if (!session) {
-    redirect(`/sign-in?next=${encodeURIComponent(returnTo)}`)
+    // Clears the stale cookie on the way, or the proxy would bounce the user off the sign-in page.
+    redirect(`/session/end?next=${encodeURIComponent(returnTo)}`)
   }
   return session
 }
