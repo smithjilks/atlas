@@ -24,12 +24,14 @@ public class Account {
     @Column(name = "display_name")
     private String displayName;
 
+    @SuppressWarnings("FieldCanBeLocal") // mapped column, written by JPA and read in SQL, not in Java
     @Column(name = "password_hash")
     private String passwordHash;
 
     @Column(name = "last_tenant_id")
     private UUID lastTenantId;
 
+    @SuppressWarnings("FieldCanBeLocal") // mapped column, written by JPA and read in SQL, not in Java
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 

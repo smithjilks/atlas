@@ -6,10 +6,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Binds the authenticated session for the rest of the request, so its transactions are scoped to it. */
+@NullMarked
 class SessionBindingFilter extends OncePerRequestFilter {
 
     @Override

@@ -1,6 +1,5 @@
 package com.atlas.core.shared.web;
 
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,7 +11,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * message. Runs after the modules' own handlers.
  */
 @RestControllerAdvice
-@Order(Ordered.LOWEST_PRECEDENCE)
+@Order // lowest precedence
 class ApiExceptionHandler {
 
     @ExceptionHandler

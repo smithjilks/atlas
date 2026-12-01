@@ -21,6 +21,7 @@ public class Tenant {
 
     private String name;
 
+    @SuppressWarnings("FieldCanBeLocal") // mapped column, written by JPA and read in SQL, not in Java
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 

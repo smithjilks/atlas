@@ -1,11 +1,13 @@
 package com.atlas.core.shared.infrastructure;
 
+import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.orm.jpa.AbstractEntityManagerFactoryBean;
 
 @Configuration(proxyBeanMethods = false)
+@NullMarked
 class SessionTransactionConfiguration {
 
     /**
