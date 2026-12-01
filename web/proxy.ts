@@ -14,7 +14,9 @@ const SIGNED_OUT_ONLY = ["/sign-in", "/sign-up"]
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
   const signedIn = request.cookies.has(SESSION_COOKIE)
-  const isPublic = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+  const isPublic = PUBLIC_PATHS.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`)
+  )
 
   if (!signedIn && !isPublic) {
     const url = new URL("/sign-in", request.url)
@@ -28,5 +30,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|svg|jpg|ico)$).*)"],
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|svg|jpg|ico)$).*)",
+  ],
 }
