@@ -1,63 +1,35 @@
-import logging
-
-import pytest
-
 from atlas_ingest.config import Settings
-from atlas_ingest.events import DocumentUploaded
-from atlas_ingest.ingestion import Parsed
 from atlas_ingest.main import build_consumer
-from atlas_ingest.parsing import UnparseableDocumentError
 from tests.fakes import FakeMessage, FakeSource
-
-PAYLOAD = (
-    b'{"version": 1, "documentId": "01a23390-0749-7611-9451-da0dd7b93da0",'
-    b' "tenantId": "01a23390-052a-7259-b78c-6cb4c66e743d", "filename": "a.pdf",'
-    b' "contentType": "application/pdf", "sizeBytes": 3, "contentHash": "ab",'
-    b' "storageKey": "k", "uploadedAt": "2026-12-01T21:43:26Z"}'
-)
+from tests.test_handler import CountingIngestion, MemoryLedger, delivery
 
 
-class RecordingIngestion:
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
-        self.ingested: list[DocumentUploaded] = []
-
-    def ingest(self, event: DocumentUploaded) -> Parsed:
-        self.ingested.append(event)
-        if self.error:
-            raise self.error
-        return Parsed("parsed-key", 1, 10)
-
-
-def run(ingestion: RecordingIngestion) -> FakeSource:
-    message = FakeMessage(value_=PAYLOAD, headers_=[("eventType", b"DocumentUploaded")])
+def test_routes_document_uploaded_events_to_the_upload_handler() -> None:
+    envelope = delivery()
+    message = FakeMessage(value_=envelope.payload, headers_=[("eventType", b"DocumentUploaded")])
     source = FakeSource([message])
-    consumer = build_consumer(Settings(document_events_topic="docs"), ingestion, source)
+    ingestion, ledger = CountingIngestion(), MemoryLedger()
+    consumer = build_consumer(Settings(document_events_topic="docs"), ingestion, ledger, source)
     source.on_empty = consumer.stop
+
     consumer.run()
-    return source
-
-
-def test_ingests_document_uploaded_events() -> None:
-    ingestion = RecordingIngestion()
-
-    source = run(ingestion)
 
     assert source.subscribed == ["docs"]
-    assert [str(e.document_id) for e in ingestion.ingested] == [
-        "01a23390-0749-7611-9451-da0dd7b93da0"
-    ]
+    assert ingestion.calls == 1
+    assert len(ledger.rows) == 1
     assert source.committed == [0]
 
 
-def test_an_unparseable_document_is_logged_and_skipped(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.ERROR):
-        source = run(RecordingIngestion(UnparseableDocumentError("corrupt")))
+def test_settings_build_database_urls() -> None:
+    settings = Settings(
+        postgres_host="db",
+        postgres_port=5433,
+        postgres_db="atlas",
+        postgres_user="atlas_ingest",
+        postgres_password="p@ss word",
+    )
 
-    assert "can't be parsed: corrupt" in caplog.text
-    assert source.committed == [0]
-
-
-def test_other_errors_stop_the_worker_without_committing() -> None:
-    with pytest.raises(ConnectionError):
-        run(RecordingIngestion(ConnectionError("storage down")))
+    assert (
+        settings.migrations_url == "postgresql+psycopg://atlas_ingest:p%40ss%20word@db:5433/atlas"
+    )
+    assert "host=db port=5433 dbname=atlas user=atlas_ingest" in settings.database_conninfo

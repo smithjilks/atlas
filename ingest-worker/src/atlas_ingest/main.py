@@ -5,28 +5,15 @@ import signal
 
 from atlas_ingest.config import Settings, get_settings
 from atlas_ingest.dispatch import EventDispatcher
-from atlas_ingest.events import DocumentUploaded, Envelope
+from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.handler import UploadHandler
 from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.kafka_consumer import EventConsumer, MessageSource, kafka_source
-from atlas_ingest.parsing import DoclingParser, UnparseableDocumentError
+from atlas_ingest.ledger import Ledger, PostgresLedger, migrate
+from atlas_ingest.parsing import DoclingParser
 from atlas_ingest.storage import S3ObjectStore
 
 logger = logging.getLogger(__name__)
-
-
-class UploadHandler:
-    """Handles DocumentUploaded: parses the document. Files that can't be parsed are logged and
-    skipped, so one bad file doesn't stop the worker; other errors propagate and are retried."""
-
-    def __init__(self, ingestion: DocumentIngestion) -> None:
-        self._ingestion = ingestion
-
-    def __call__(self, envelope: Envelope) -> None:
-        event = DocumentUploaded.model_validate_json(envelope.payload)
-        try:
-            self._ingestion.ingest(event)
-        except UnparseableDocumentError as error:
-            logger.error("Document %s can't be parsed: %s", event.document_id, error)
 
 
 def build_ingestion(settings: Settings) -> DocumentIngestion:
@@ -41,9 +28,12 @@ def build_ingestion(settings: Settings) -> DocumentIngestion:
 
 
 def build_consumer(
-    settings: Settings, ingestion: DocumentIngestion, source: MessageSource | None = None
+    settings: Settings,
+    ingestion: DocumentIngestion,
+    ledger: Ledger,
+    source: MessageSource | None = None,
 ) -> EventConsumer:
-    dispatcher = EventDispatcher({DocumentUploaded.EVENT_TYPE: UploadHandler(ingestion)})
+    dispatcher = EventDispatcher({DocumentUploaded.EVENT_TYPE: UploadHandler(ingestion, ledger)})
     return EventConsumer(
         source or kafka_source(settings.kafka_bootstrap_servers, settings.kafka_group_id),
         settings.document_events_topic,
@@ -58,10 +48,15 @@ def main(settings: Settings | None = None) -> None:
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     logger.info("%s started (environment=%s)", settings.service_name, settings.environment)
-    consumer = build_consumer(settings, build_ingestion(settings))
+    migrate(settings.migrations_url)
+    ledger = PostgresLedger(settings.database_conninfo)
+    consumer = build_consumer(settings, build_ingestion(settings), ledger)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: consumer.stop())
-    consumer.run()
+    try:
+        consumer.run()
+    finally:
+        ledger.close()
 
 
 if __name__ == "__main__":

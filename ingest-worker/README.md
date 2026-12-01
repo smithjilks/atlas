@@ -29,6 +29,24 @@ uv run pytest         # integration tests start Kafka in Docker (Testcontainers)
 - Delivery is at least once. The offset is committed only after an event is handled; a crash, or
   a handler error (which stops the worker), means the event is delivered again on restart.
 - Events of types the worker doesn't handle are logged and skipped.
+- Processing is idempotent. The worker records each document id and content hash it has finished
+  with (parsed, or failed for good) in `ingest.processed_documents`, and skips later deliveries of
+  the same document version. The record is written after the work, so a crash in between repeats
+  the work (its output overwrites the same object) rather than losing it.
+
+## Database
+
+The worker has its own role (`POSTGRES_INGEST_USER`) and schema, `ingest`, in the shared Postgres;
+it can't see core's tables. `infra/postgres/init/30-ingest.sh` creates both when the volume is
+first initialised, and is safe to run again. On an existing volume, add the two variables from
+`.env.example` to `.env`, run `make up` (which gives the container the new variables), then:
+
+```bash
+docker compose exec postgres sh /docker-entrypoint-initdb.d/30-ingest.sh
+```
+
+The worker applies its migrations (`src/atlas_ingest/migrations`, plain SQL with a
+`.rollback.sql` each, run by yoyo) when it starts.
 
 ## Settings
 
@@ -42,7 +60,8 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
 | `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
 
-S3 settings are shared with core: `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and
+Database settings are shared too: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
+`POSTGRES_INGEST_USER` and `POSTGRES_INGEST_PASSWORD`. S3 settings are shared with core: `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and
 `S3_BUCKET_DOCUMENTS`, read from the repo-root `.env` (each can be overridden with an
 `ATLAS_INGEST_` prefix).
 
