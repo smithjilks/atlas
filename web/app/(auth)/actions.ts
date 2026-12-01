@@ -79,7 +79,11 @@ export async function signUp(
   redirect(safeReturnPath(formData.get("next")))
 }
 
-export async function signOut() {
+/** Signs out; a form may pass `next` to come back somewhere after signing in again. */
+export async function signOut(formData?: FormData) {
   await clearToken()
-  redirect("/sign-in")
+  const next = safeReturnPath(formData?.get("next"))
+  redirect(
+    next === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(next)}`
+  )
 }
