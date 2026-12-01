@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.local/contracts/events/document-status-changed.v1.schema.json",
+  "title": "DocumentStatusChanged v1",
+  "description": "Published by the ingestion worker on atlas.document.status once it has finished with a document version: parsed and indexed, or given up on. Headers: id, eventType=DocumentStatusChanged, tenantId. Key: documentId.",
+  "type": "object",
+  "required": ["version", "documentId", "tenantId", "contentHash", "status", "occurredAt"],
+  "properties": {
+    "version": { "const": 1 },
+    "documentId": { "type": "string", "format": "uuid" },
+    "tenantId": { "type": "string", "format": "uuid" },
+    "contentHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "status": { "enum": ["PARSED", "FAILED"] },
+    "pageCount": { "type": ["integer", "null"], "minimum": 1 },
+    "reason": { "type": ["string", "null"] },
+    "occurredAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": true,
+  "examples": [
+    {
+      "version": 1,
+      "documentId": "01a233fc-9991-7b53-8779-7e9201fbe4f0",
+      "tenantId": "01a233fc-9870-763c-a729-3730623c8633",
+      "contentHash": "cb586595f4994700be3d15be4407bc7cf2de38497f6619e72bb72b01e6715722",
+      "status": "PARSED",
+      "pageCount": 12,
+      "reason": null,
+      "occurredAt": "2026-12-02T09:15:41.902117Z"
+    },
+    {
+      "version": 1,
+      "documentId": "01a233d8-567d-7149-9bf4-7852531b34cd",
+      "tenantId": "01a233fc-9870-763c-a729-3730623c8633",
+      "contentHash": "f1a7c3e2b0d4958e6a1f2c3b4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+      "status": "FAILED",
+      "reason": "corrupt.pdf: docling-parse could not load document",
+      "occurredAt": "2026-12-02T09:15:42Z"
+    }
+  ]
+}

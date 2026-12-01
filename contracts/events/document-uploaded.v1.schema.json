@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.local/contracts/events/document-uploaded.v1.schema.json",
+  "title": "DocumentUploaded v1",
+  "description": "Published by core (through the outbox) on atlas.document.events when a document is uploaded. A claim check: it says where the file is, not what is in it. Headers: id, eventType=DocumentUploaded, tenantId. Key: documentId.",
+  "type": "object",
+  "required": ["version", "documentId", "tenantId", "filename", "contentType", "sizeBytes", "contentHash", "storageKey", "uploadedAt"],
+  "properties": {
+    "version": { "const": 1 },
+    "documentId": { "type": "string", "format": "uuid" },
+    "tenantId": { "type": "string", "format": "uuid" },
+    "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "contentType": {
+      "enum": [
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/html"
+      ]
+    },
+    "sizeBytes": { "type": "integer", "minimum": 1 },
+    "contentHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "storageKey": { "type": "string", "minLength": 1 },
+    "uploadedAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": true,
+  "examples": [
+    {
+      "version": 1,
+      "documentId": "01a233fc-9991-7b53-8779-7e9201fbe4f0",
+      "tenantId": "01a233fc-9870-763c-a729-3730623c8633",
+      "filename": "Employee handbook 2026.pdf",
+      "contentType": "application/pdf",
+      "sizeBytes": 48213,
+      "contentHash": "cb586595f4994700be3d15be4407bc7cf2de38497f6619e72bb72b01e6715722",
+      "storageKey": "tenants/01a233fc-9870-763c-a729-3730623c8633/documents/cb586595f4994700be3d15be4407bc7cf2de38497f6619e72bb72b01e6715722",
+      "uploadedAt": "2026-12-02T09:15:30.123456Z"
+    }
+  ]
+}

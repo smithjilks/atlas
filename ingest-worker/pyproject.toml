@@ -23,6 +23,7 @@ atlas-search = "atlas_ingest.search:main"
 
 [dependency-groups]
 dev = [
+    "jsonschema[format-nongpl]>=4.26",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
