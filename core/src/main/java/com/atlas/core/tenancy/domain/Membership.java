@@ -22,7 +22,6 @@ public class Membership {
     @Enumerated(EnumType.STRING)
     private Role role;
 
-    @SuppressWarnings("FieldCanBeLocal") // mapped column, written by JPA and read in SQL, not in Java
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
 
@@ -50,7 +49,19 @@ public class Membership {
         return role;
     }
 
+    public Instant joinedAt() {
+        return createdAt;
+    }
+
+    public boolean isAdmin() {
+        return role == Role.ADMIN;
+    }
+
+    /** Changes the role. Callers check {@link AdminPolicy} first so the tenant keeps an admin. */
     public void changeRole(Role role) {
+        if (role == null) {
+            throw new IllegalArgumentException("A membership needs a role");
+        }
         this.role = role;
     }
 

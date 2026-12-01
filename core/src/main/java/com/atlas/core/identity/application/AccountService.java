@@ -7,6 +7,8 @@ import com.atlas.core.identity.domain.Account;
 import com.atlas.core.identity.domain.AccountRepository;
 import com.atlas.core.identity.domain.EmailAddress;
 import com.atlas.core.identity.domain.PasswordPolicy;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -65,6 +67,14 @@ class AccountService implements Accounts {
     @Transactional(readOnly = true)
     public Optional<AccountView> find(UUID accountId) {
         return accounts.findById(accountId).map(AccountService::view);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountView> findAll(Collection<UUID> accountIds) {
+        return accounts.findAllById(accountIds).stream()
+                .map(AccountService::view)
+                .toList();
     }
 
     @Override

@@ -1,5 +1,7 @@
 package com.atlas.core.identity;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +21,9 @@ public interface Accounts {
 
     /** The account, if the current session may see it. */
     Optional<AccountView> find(UUID accountId);
+
+    /** The accounts among these ids that the current session may see, in no particular order. */
+    List<AccountView> findAll(Collection<UUID> accountIds);
 
     /** Records the tenant the user is working in, so the next sign-in starts there. */
     void rememberTenant(UUID accountId, UUID tenantId);
