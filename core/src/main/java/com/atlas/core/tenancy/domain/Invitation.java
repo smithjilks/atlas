@@ -33,6 +33,7 @@ public class Invitation {
     @Enumerated(EnumType.STRING)
     private Role role;
 
+    @SuppressWarnings("FieldCanBeLocal") // mapped column, written by JPA and read in SQL, not in Java
     @Column(name = "token_hash")
     private String tokenHash;
 
