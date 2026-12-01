@@ -13,6 +13,11 @@ spring:
     # The app logs in as a role that can't bypass row-level security; only migrations use the owner.
     username: ${POSTGRES_APP_USER:atlas_app}
     password: ${POSTGRES_APP_PASSWORD:}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
   mvc:
     problemdetails:
       enabled: true
@@ -43,6 +48,15 @@ atlas:
     # PEM locations (e.g. file:/run/secrets/atlas-auth.key). Unset in development: a key is generated.
     private-key: ${ATLAS_AUTH_PRIVATE_KEY:}
     public-key: ${ATLAS_AUTH_PUBLIC_KEY:}
+  mail:
+    from: ${ATLAS_MAIL_FROM:Atlas <no-reply@atlas.local>}
+  invitations:
+    valid-for: ${ATLAS_INVITATIONS_VALID_FOR:7d}
+    # Signs invite links. The default is for development only and is logged as such.
+    secret: ${ATLAS_INVITATIONS_SECRET:dev-only-invitation-secret-change-me}
+  web:
+    # The web app; invite links point here.
+    base-url: ${ATLAS_WEB_BASE_URL:http://localhost:3000}
 
 management:
   endpoints:

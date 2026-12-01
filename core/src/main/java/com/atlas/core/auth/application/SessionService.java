@@ -4,9 +4,13 @@ import com.atlas.core.identity.AccountView;
 import com.atlas.core.identity.Accounts;
 import com.atlas.core.shared.Session;
 import com.atlas.core.shared.Sessions;
+import com.atlas.core.tenancy.InvitationException;
+import com.atlas.core.tenancy.Invitations;
+import com.atlas.core.tenancy.Invitations.InvitationPreview.Status;
 import com.atlas.core.tenancy.Memberships;
 import com.atlas.core.tenancy.TenantMembership;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -20,11 +24,13 @@ public class SessionService {
 
     private final Accounts accounts;
     private final Memberships memberships;
+    private final Invitations invitations;
     private final TokenIssuer tokens;
 
-    SessionService(Accounts accounts, Memberships memberships, TokenIssuer tokens) {
+    SessionService(Accounts accounts, Memberships memberships, Invitations invitations, TokenIssuer tokens) {
         this.accounts = accounts;
         this.memberships = memberships;
+        this.invitations = invitations;
         this.tokens = tokens;
     }
 
@@ -32,6 +38,35 @@ public class SessionService {
     public SignedInSession signUp(String email, String displayName, String password) {
         var account = accounts.register(email, displayName, password);
         return new SignedInSession(tokens.issue(account.id(), null), account, null, List.of());
+    }
+
+    /**
+     * Creates an account from an invite link and signs it in to the inviting tenant. The link is
+     * checked before the account is created, so a bad link doesn't leave a stray account.
+     */
+    public SignedInSession signUpWithInvitation(String email, String displayName, String password, String token) {
+        var preview = invitations.preview(token);
+        if (preview.status() == Status.EXPIRED) {
+            throw new InvitationException(
+                    InvitationException.Reason.EXPIRED, "This invitation has expired; ask for a new one");
+        }
+        if (preview.status() == Status.ACCEPTED) {
+            throw new InvitationException(
+                    InvitationException.Reason.ALREADY_ACCEPTED, "This invitation has already been used");
+        }
+        if (email == null || !preview.email().equals(email.strip().toLowerCase(Locale.ROOT))) {
+            throw new InvitationException(
+                    InvitationException.Reason.WRONG_ACCOUNT,
+                    "Sign up with the email address the invitation was sent to");
+        }
+        var account = accounts.register(email, displayName, password);
+        return Sessions.callAs(Session.ofUser(account.id()), () -> join(account, token));
+    }
+
+    /** Accepts an invite link as the signed-in user and switches to that tenant. */
+    public SignedInSession acceptInvitation(String token) {
+        var userId = Sessions.require().userId();
+        return join(account(userId), token);
     }
 
     /** Signs in to the tenant the user last worked in, or their first one if that is gone. */
@@ -63,6 +98,12 @@ public class SessionService {
         var current =
                 session.tenant().flatMap(tenantId -> find(tenants, tenantId)).orElse(null);
         return new SignedInSession(null, account(session.userId()), current, tenants);
+    }
+
+    private SignedInSession join(AccountView account, String token) {
+        var membership = invitations.accept(token, account.id(), account.email());
+        accounts.rememberTenant(account.id(), membership.tenantId());
+        return issue(account.id(), membership, memberships.forUser(account.id()));
     }
 
     private SignedInSession issue(UUID userId, TenantMembership tenant, List<TenantMembership> tenants) {

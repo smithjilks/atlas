@@ -27,15 +27,15 @@ class SecurityConfiguration {
             throws Exception {
         http.csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(
-                        requests -> requests.requestMatchers(HttpMethod.POST, "/api/auth/sign-up", "/api/auth/sign-in")
-                                .permitAll()
-                                .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json")
-                                .permitAll()
-                                .requestMatchers("/actuator/health/**", "/actuator/info", "/error")
-                                .permitAll()
-                                .anyRequest()
-                                .authenticated())
+                .authorizeHttpRequests(requests -> requests.requestMatchers(
+                                HttpMethod.POST, "/api/auth/sign-up", "/api/auth/sign-in", "/api/invitations/lookup")
+                        .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/.well-known/jwks.json")
+                        .permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/info", "/error")
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(converter)))
                 .addFilterAfter(new SessionBindingFilter(), BearerTokenAuthenticationFilter.class);

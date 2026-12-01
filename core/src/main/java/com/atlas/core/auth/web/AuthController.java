@@ -35,7 +35,17 @@ class AuthController {
     @PostMapping("/sign-up")
     @ResponseStatus(HttpStatus.CREATED)
     SessionResponse signUp(@Valid @RequestBody SignUpRequest request) {
+        if (request.invitationToken() != null) {
+            return SessionResponse.of(sessions.signUpWithInvitation(
+                    request.email(), request.displayName(), request.password(), request.invitationToken()));
+        }
         return SessionResponse.of(sessions.signUp(request.email(), request.displayName(), request.password()));
+    }
+
+    /** Accepts an invite link as the signed-in user; the new token is scoped to the tenant joined. */
+    @PostMapping("/accept-invitation")
+    SessionResponse acceptInvitation(@Valid @RequestBody AcceptInvitationRequest request) {
+        return SessionResponse.of(sessions.acceptInvitation(request.token()));
     }
 
     @PostMapping("/sign-in")
@@ -57,7 +67,10 @@ class AuthController {
     record SignUpRequest(
             @NotBlank @Email @Size(max = 254) String email,
             @NotBlank @Size(max = 100) String displayName,
-            @NotBlank String password) {}
+            @NotBlank String password,
+            String invitationToken) {}
+
+    record AcceptInvitationRequest(@NotBlank String token) {}
 
     record SignInRequest(@NotBlank String email, @NotBlank String password) {}
 
