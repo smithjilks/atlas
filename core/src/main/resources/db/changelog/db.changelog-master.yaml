@@ -1,0 +1,2 @@
+# Master changelog. Each change is a changeset file included here, with its own rollback.
+databaseChangeLog: []
