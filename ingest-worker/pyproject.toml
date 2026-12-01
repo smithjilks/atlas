@@ -10,6 +10,7 @@ dependencies = [
     "docling>=2.155",
     "psycopg[binary]>=3.3",
     "pydantic-settings>=2.6",
+    "sentence-transformers>=6.3",
     "torch>=2.15",
     "torchvision>=0.29",
     "yoyo-migrations>=9.0",
