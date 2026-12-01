@@ -37,6 +37,7 @@ public class RefreshToken {
     @Column(name = "session_id", updatable = false)
     private UUID sessionId;
 
+    @SuppressWarnings("FieldCanBeLocal") // mapped column, read by the row-level security policy, not in Java
     @Column(name = "user_id", updatable = false)
     private UUID userId;
 
