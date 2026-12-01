@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 atlas-ingest = "atlas_ingest.main:main"
+atlas-search = "atlas_ingest.search:main"
 
 [dependency-groups]
 dev = [

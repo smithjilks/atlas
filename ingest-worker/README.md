@@ -8,16 +8,42 @@ check: it carries the storage key, not the bytes), checks the bytes against the 
 parses it with [Docling](https://github.com/docling-project/docling) and stores Docling's
 document as JSON at `tenants/<tenant>/parsed/<sha256>.docling.json`. Docling keeps the structure
 (headings, sections, tables, pages) that chunking uses. PDFs go through Docling's layout model;
-DOCX and HTML are read from their markup. Files that can't be parsed are logged and skipped.
+DOCX and HTML are read from their markup. Files that can't be parsed are reported as failed.
 
-PyTorch comes from its CPU-only index (see `pyproject.toml`); Docling downloads its models to
-`~/.cache/huggingface` on first use.
+It then makes the document searchable (see [Search index](#search-index)), and only then reports
+it as parsed.
+
+PyTorch comes from its CPU-only index (see `pyproject.toml`); Docling and the embedding model
+download their weights to `~/.cache/huggingface` on first use.
 
 ```bash
 uv sync
 uv run atlas-ingest   # consumes until Ctrl+C / SIGTERM
-uv run pytest         # integration tests start Kafka in Docker (Testcontainers)
+uv run pytest         # integration tests start Kafka, Postgres, RustFS and Qdrant in Docker
+uv run atlas-search --tenant <tenant id> "How many days of leave do we get?"
 ```
+
+## Search index
+
+1. **Chunking** (`chunking.py`) follows the document's structure. A section is the text under one
+   heading; chunks never cross a section, so each is about one topic. Sentences are packed into
+   chunks of up to 500 tokens, counted with the embedding model's own tokenizer with the heading
+   path included, and each chunk repeats the last ~15% of the one before so a sentence near a
+   boundary keeps its context. Tables are chunks of their own, split by rows under a repeated
+   header when too long.
+2. **Embedding** (`embeddings.py`): `BAAI/bge-small-en-v1.5` on the CPU, 384 dimensions, in
+   batches, normalised so cosine similarity is a dot product. The heading path is embedded with
+   each chunk.
+3. **Parent sections** go to `ingest.sections` in Postgres, so an answer can read the whole
+   section around a chunk it found.
+4. **Vectors** go to the Qdrant collection `atlas_chunks`, one for all tenants. `tenant_id` has a
+   tenant-partitioned payload index, and every search filters on the tenant and the caller's
+   groups (`acl_groups`, `everyone` until documents can be shared more narrowly) inside the vector
+   search, so another tenant's chunks are never considered. Each point carries the chunk text,
+   heading path, pages, file name and its section id.
+
+Ids derive from the document, its content hash and the position, so indexing a version again
+overwrites it; a new version's chunks are written before the old version's are removed.
 
 ## How it consumes
 
@@ -96,8 +122,12 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_DEAD_LETTER_TOPIC`       | `atlas.document.events.dlq` |
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
 | `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
+| `ATLAS_INGEST_QDRANT_COLLECTION`       | `atlas_chunks`          |
+| `ATLAS_INGEST_EMBEDDING_MODEL`         | `BAAI/bge-small-en-v1.5` |
+| `ATLAS_INGEST_CHUNK_MAX_TOKENS`        | `500`                   |
+| `ATLAS_INGEST_CHUNK_OVERLAP`           | `0.15`                  |
 
-Database settings are shared too: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
+`QDRANT_URL` (default `http://localhost:6333`) and the database settings are shared too: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
 `POSTGRES_INGEST_USER` and `POSTGRES_INGEST_PASSWORD`. S3 settings are shared with core: `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and
 `S3_BUCKET_DOCUMENTS`, read from the repo-root `.env` (each can be overridden with an
 `ATLAS_INGEST_` prefix).
