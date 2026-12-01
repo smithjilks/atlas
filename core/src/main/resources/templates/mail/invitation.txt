@@ -1,0 +1,13 @@
+Join [(${tenantName})] on Atlas
+
+[(${inviterName})] invited you to [(${tenantName})] on Atlas, where you get answers from your company's documents, with citations.
+
+Your role: [(${roleLabel})]
+You'll be able to [(${roleDescription})].
+
+Accept the invitation:
+[(${acceptUrl})]
+
+The invitation expires on [(${expiresOn})].
+
+This invitation was sent to [(${recipientEmail})]. If you weren't expecting it, you can ignore this email: nothing happens until you accept.

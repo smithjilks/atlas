@@ -137,6 +137,17 @@ class JwtGatewayTests {
     }
 
     @Test
+    void readingAnInviteLinkNeedsNoToken() {
+        client.post()
+                .uri("/api/invitations/lookup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}")
+                .exchange()
+                .expectStatus()
+                .isOk();
+    }
+
+    @Test
     void spoofedIdentityHeadersNeverReachCoreOnOpenRoutes() {
         client.post()
                 .uri("/api/auth/sign-in")

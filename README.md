@@ -79,6 +79,7 @@ Run `make` to list every command.
 | Kafka | 29092 | Containers use `kafka:9092` |
 | Object store (RustFS) | 9000 (S3 API), 9001 (console) | S3-compatible; replaces MinIO, which no longer publishes images |
 | Consul | 8500 | UI at http://localhost:8500 |
+| Mailpit | 1025 (SMTP), 8025 (inbox) | Catches every email core sends; read them at http://localhost:8025 |
 
 To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
 

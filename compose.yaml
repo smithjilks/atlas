@@ -145,6 +145,16 @@ services:
       <<: *healthcheck-defaults
       test: ["CMD", "consul", "members"]
 
+  # Development mail server: accepts SMTP and shows every message in a web inbox; nothing is delivered.
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "/mailpit", "readyz"]
+
 volumes:
   postgres-data:
   redis-data:

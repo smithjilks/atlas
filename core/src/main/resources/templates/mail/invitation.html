@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <title th:text="|Join ${tenantName} on Atlas|">Join your team on Atlas</title>
+  <!-- Lato is the design system's typeface; clients that block web fonts fall back to Helvetica/Arial. -->
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&amp;display=swap" rel="stylesheet">
+</head>
+<!--
+  Invitation email. Colours and type follow the Figma kit tokens (see web/app/globals.css):
+  Ocean Green #4EA674 (primary), Cyprus #023337, Aqua Spring #EAF8E7, Surf Crest #C1E6BA,
+  Indigo #6467F2 (links), Neutral 50 #F9FAFB, 200 #E5E7EB, 500 #6A717F, 800 #1F2937, Heading #23272E.
+  Tables and inline styles because many email clients ignore stylesheets and flexbox.
+-->
+<body style="margin:0; padding:0; background-color:#F9FAFB; font-family:Lato, Helvetica, Arial, sans-serif; color:#1F2937;">
+  <!-- Preview line shown next to the subject in most inboxes. -->
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;"
+       th:text="|${inviterName} invited you to join ${tenantName} as ${roleLabel}.|">You've been invited to Atlas.</div>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F9FAFB;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
+
+          <!-- Wordmark -->
+          <tr>
+            <td style="padding:0 0 24px 4px; font-size:24px; line-height:32px; font-weight:700; letter-spacing:3px; color:#4EA674;">
+              ATLAS
+            </td>
+          </tr>
+
+          <!-- Card -->
+          <tr>
+            <td style="background-color:#FFFFFF; border:1px solid #E5E7EB; border-radius:8px; padding:32px;">
+              <h1 style="margin:0 0 16px; font-size:22px; line-height:29px; font-weight:700; color:#23272E;"
+                  th:text="|Join ${tenantName} on Atlas|">Join your team on Atlas</h1>
+
+              <p style="margin:0 0 16px; font-size:16px; line-height:22px; color:#1F2937;">
+                <strong th:text="${inviterName}">A teammate</strong> invited you to
+                <strong th:text="${tenantName}">their team</strong> on Atlas, where you get answers from your
+                company's documents, with citations.
+              </p>
+
+              <!-- Role -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+                <tr>
+                  <td style="padding:0 12px 0 0; font-size:14px; line-height:20px; color:#6A717F;">Your role</td>
+                  <td style="background-color:#EAF8E7; border-radius:4px; padding:4px 10px; font-size:12px; line-height:16px; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; color:#023337;"
+                      th:text="${roleLabel}">Member</td>
+                </tr>
+              </table>
+              <p style="margin:-12px 0 24px; font-size:14px; line-height:20px; color:#6A717F;"
+                 th:text="|You'll be able to ${roleDescription}.|">You'll be able to ask questions.</p>
+
+              <!-- Button (table-based so it renders in Outlook) -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+                <tr>
+                  <td align="center" bgcolor="#4EA674" style="border-radius:8px;">
+                    <a th:href="${acceptUrl}" href="#"
+                       style="display:inline-block; padding:12px 20px; font-size:16px; line-height:18px; font-weight:700; color:#FFFFFF; text-decoration:none; border-radius:8px;">
+                      Accept invitation
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 8px; font-size:14px; line-height:20px; color:#6A717F;">
+                The invitation expires on <span th:text="${expiresOn}">a week from now</span>. If the button
+                doesn't work, paste this link into your browser:
+              </p>
+              <p style="margin:0; font-size:14px; line-height:20px; word-break:break-all;">
+                <a th:href="${acceptUrl}" th:text="${acceptUrl}" href="#" style="color:#6467F2; text-decoration:underline;">link</a>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:24px 0 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                     style="background-color:#EAF8E7; border-top:1px solid #C1E6BA; border-radius:8px;">
+                <tr>
+                  <td style="padding:16px 20px; font-size:12px; line-height:18px; color:#6A717F;">
+                    This invitation was sent to <span th:text="${recipientEmail}">you</span>. If you weren't
+                    expecting it, you can ignore this email: nothing happens until you accept.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

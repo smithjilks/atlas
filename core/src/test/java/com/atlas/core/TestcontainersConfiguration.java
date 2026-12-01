@@ -3,6 +3,8 @@ package com.atlas.core;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -17,6 +19,9 @@ import org.testcontainers.utility.MountableFile;
 public class TestcontainersConfiguration {
 
     static final DockerImageName POSTGRES_IMAGE = DockerImageName.parse("postgres:18-alpine");
+    static final DockerImageName MAILPIT_IMAGE = DockerImageName.parse("axllent/mailpit:v1.33.1");
+    static final int SMTP_PORT = 1025;
+    static final int MAILPIT_API_PORT = 8025;
     public static final String APP_USER = "atlas_app";
     public static final String APP_PASSWORD = "atlas-app-test-password";
 
@@ -33,6 +38,28 @@ public class TestcontainersConfiguration {
     @Bean
     PostgreSQLContainer postgresContainer() {
         return newPostgres();
+    }
+
+    /** Mailpit, as in compose: catches what core sends so tests can read it through its API. */
+    @Bean
+    GenericContainer<?> mailpitContainer() {
+        return new GenericContainer<>(MAILPIT_IMAGE)
+                .withExposedPorts(SMTP_PORT, MAILPIT_API_PORT)
+                .waitingFor(Wait.forHttp("/readyz").forPort(MAILPIT_API_PORT));
+    }
+
+    @Bean
+    MailpitInbox mailpitInbox(GenericContainer<?> mailpitContainer) {
+        return new MailpitInbox(
+                "http://" + mailpitContainer.getHost() + ":" + mailpitContainer.getMappedPort(MAILPIT_API_PORT));
+    }
+
+    @Bean
+    DynamicPropertyRegistrar mailProperties(GenericContainer<?> mailpitContainer) {
+        return registry -> {
+            registry.add("spring.mail.host", mailpitContainer::getHost);
+            registry.add("spring.mail.port", () -> mailpitContainer.getMappedPort(SMTP_PORT));
+        };
     }
 
     @Bean
