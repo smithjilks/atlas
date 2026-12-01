@@ -1,0 +1,137 @@
+# Row-level security: Postgres itself hides other tenants' rows, so a query that forgets a tenant
+# filter still can't leak data. The app sets two transaction-local settings before it touches
+# tenant data:
+#   app.tenant_id  the tenant the request's token is scoped to
+#   app.user_id    the signed-in user
+# With neither set, every policy matches nothing (fail closed).
+#
+# The policies apply to the application role; the owner (migrations) bypasses them.
+# Two lookups must work before anyone is signed in; each is a narrow SECURITY DEFINER function
+# that returns only what that flow needs.
+databaseChangeLog:
+  - changeSet:
+      id: 005-session-functions
+      author: atlas
+      changes:
+        - sql:
+            splitStatements: false
+            sql: >-
+              create function app_current_tenant() returns uuid
+                language sql stable
+                as $$ select nullif(current_setting('app.tenant_id', true), '')::uuid $$;
+        - sql:
+            splitStatements: false
+            sql: >-
+              create function app_current_user() returns uuid
+                language sql stable
+                as $$ select nullif(current_setting('app.user_id', true), '')::uuid $$;
+      rollback:
+        - sql:
+            sql: >-
+              drop function app_current_user();
+              drop function app_current_tenant();
+
+  - changeSet:
+      id: 005-tenant-policies
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table tenants enable row level security;
+              alter table memberships enable row level security;
+              alter table users enable row level security;
+              alter table invitations enable row level security;
+
+              create policy tenants_visible on tenants for select
+                using (id = app_current_tenant()
+                       or exists (select 1 from memberships m
+                                  where m.tenant_id = tenants.id and m.user_id = app_current_user()));
+              create policy tenants_create on tenants for insert
+                with check (app_current_user() is not null);
+              create policy tenants_change on tenants for update
+                using (id = app_current_tenant()) with check (id = app_current_tenant());
+              create policy tenants_delete on tenants for delete
+                using (id = app_current_tenant());
+
+              create policy memberships_visible on memberships for select
+                using (tenant_id = app_current_tenant() or user_id = app_current_user());
+              create policy memberships_create on memberships for insert
+                with check (tenant_id = app_current_tenant());
+              create policy memberships_change on memberships for update
+                using (tenant_id = app_current_tenant()) with check (tenant_id = app_current_tenant());
+              create policy memberships_delete on memberships for delete
+                using (tenant_id = app_current_tenant());
+
+              create policy users_visible on users for select
+                using (id = app_current_user()
+                       or exists (select 1 from memberships m
+                                  where m.user_id = users.id and m.tenant_id = app_current_tenant()));
+              create policy users_sign_up on users for insert
+                with check (true);
+              create policy users_change_self on users for update
+                using (id = app_current_user()) with check (id = app_current_user());
+              create policy users_delete_self on users for delete
+                using (id = app_current_user());
+
+              create policy invitations_in_tenant on invitations for all
+                using (tenant_id = app_current_tenant()) with check (tenant_id = app_current_tenant());
+              create policy invitations_for_invitee on invitations for select
+                using (email = (select u.email from users u where u.id = app_current_user()));
+      rollback:
+        - sql:
+            sql: >-
+              drop policy invitations_for_invitee on invitations;
+              drop policy invitations_in_tenant on invitations;
+              drop policy users_delete_self on users;
+              drop policy users_change_self on users;
+              drop policy users_sign_up on users;
+              drop policy users_visible on users;
+              drop policy memberships_delete on memberships;
+              drop policy memberships_change on memberships;
+              drop policy memberships_create on memberships;
+              drop policy memberships_visible on memberships;
+              drop policy tenants_delete on tenants;
+              drop policy tenants_change on tenants;
+              drop policy tenants_create on tenants;
+              drop policy tenants_visible on tenants;
+              alter table invitations disable row level security;
+              alter table users disable row level security;
+              alter table memberships disable row level security;
+              alter table tenants disable row level security;
+
+  - changeSet:
+      id: 005-pre-sign-in-lookups
+      author: atlas
+      changes:
+        # Sign-in: the account for an email, before any user is known.
+        - sql:
+            splitStatements: false
+            sql: >-
+              create function auth_account_by_email(p_email text)
+                returns table (id uuid, password_hash text, last_tenant_id uuid)
+                language sql stable security definer
+                set search_path = public, pg_temp
+                as $$ select u.id, u.password_hash, u.last_tenant_id from users u where u.email = lower(p_email) $$;
+        # Opening an invite link: the invitation for a token hash, before the invitee signs in.
+        - sql:
+            splitStatements: false
+            sql: >-
+              create function invitation_by_token_hash(p_token_hash text)
+                returns table (id uuid, tenant_id uuid, tenant_name text, email text, role varchar,
+                               expires_at timestamptz, accepted_at timestamptz)
+                language sql stable security definer
+                set search_path = public, pg_temp
+                as $$ select i.id, i.tenant_id, t.name, i.email, i.role, i.expires_at, i.accepted_at
+                      from invitations i join tenants t on t.id = i.tenant_id
+                      where i.token_hash = p_token_hash $$;
+        - sql:
+            sql: >-
+              revoke execute on function auth_account_by_email(text) from public;
+              revoke execute on function invitation_by_token_hash(text) from public;
+              grant execute on function auth_account_by_email(text) to ${app_role};
+              grant execute on function invitation_by_token_hash(text) to ${app_role};
+      rollback:
+        - sql:
+            sql: >-
+              drop function invitation_by_token_hash(text);
+              drop function auth_account_by_email(text);

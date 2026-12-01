@@ -9,16 +9,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import liquibase.Scope;
-import liquibase.changelog.ChangeLogParameters;
-import liquibase.command.CommandScope;
 import liquibase.command.core.RollbackCountCommandStep;
-import liquibase.command.core.helpers.DatabaseChangelogCommandStep;
-import liquibase.command.core.helpers.DbUrlConnectionArgumentsCommandStep;
-import liquibase.database.Database;
-import liquibase.database.DatabaseFactory;
-import liquibase.database.jvm.JdbcConnection;
-import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
@@ -32,7 +23,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSchemaTests {
 
-    private static final String CHANGELOG = "db/changelog/db.changelog-master.yaml";
     private static final List<String> APP_TABLES = List.of("tenants", "users", "memberships", "invitations");
 
     @Container
@@ -40,12 +30,12 @@ class DatabaseSchemaTests {
 
     @BeforeEach
     void migrate() throws Exception {
-        liquibase("update", Map.of());
+        LiquibaseRunner.update(POSTGRES);
     }
 
     @Test
     void changelogIsValid() throws Exception {
-        liquibase("validate", Map.of());
+        LiquibaseRunner.run(POSTGRES, "validate", Map.of());
     }
 
     @Test
@@ -53,11 +43,11 @@ class DatabaseSchemaTests {
         int applied = countRows("databasechangelog");
         assertThat(tablesPresent()).containsAll(APP_TABLES);
 
-        liquibase("rollbackCount", Map.of(RollbackCountCommandStep.COUNT_ARG.getName(), applied));
+        LiquibaseRunner.run(POSTGRES, "rollbackCount", Map.of(RollbackCountCommandStep.COUNT_ARG.getName(), applied));
         assertThat(countRows("databasechangelog")).isZero();
         assertThat(tablesPresent()).doesNotContainAnyElementsOf(APP_TABLES);
 
-        liquibase("update", Map.of());
+        LiquibaseRunner.update(POSTGRES);
         assertThat(countRows("databasechangelog")).isEqualTo(applied);
         assertThat(tablesPresent()).containsAll(APP_TABLES);
     }
@@ -78,7 +68,9 @@ class DatabaseSchemaTests {
     void appRoleCanWriteDataButNotChangeTheSchema() throws SQLException {
         try (var app = appConnection();
                 var statement = app.createStatement()) {
-            assertThat(statement.executeUpdate("insert into tenants (name) values ('Acme')"))
+            assertThat(
+                            statement.executeUpdate(
+                                    "insert into users (email, display_name, password_hash) values ('writer@example.com', 'W', 'x')"))
                     .isEqualTo(1);
 
             assertThatThrownBy(() -> statement.execute("create table sneaky (id int)"))
@@ -92,8 +84,8 @@ class DatabaseSchemaTests {
 
     @Test
     void emailsMustBeStoredLowerCase() throws SQLException {
-        try (var app = appConnection();
-                var statement = app.createStatement()) {
+        try (var owner = ownerConnection();
+                var statement = owner.createStatement()) {
             assertThatThrownBy(
                             () -> statement.executeUpdate(
                                     "insert into users (email, display_name, password_hash) values ('Jane@Example.com', 'Jane', 'x')"))
@@ -103,8 +95,9 @@ class DatabaseSchemaTests {
 
     @Test
     void membershipRolesAreRestricted() throws SQLException {
-        try (var app = appConnection();
-                var statement = app.createStatement()) {
+        // As the owner, so row-level security doesn't hide the fixture rows.
+        try (var owner = ownerConnection();
+                var statement = owner.createStatement()) {
             statement.executeUpdate(
                     "insert into users (email, display_name, password_hash) values ('role-check@example.com', 'R', 'x')");
             statement.executeUpdate("insert into tenants (name) values ('Roles')");
@@ -113,23 +106,6 @@ class DatabaseSchemaTests {
                             select t.id, u.id, 'OWNER' from tenants t, users u
                             where t.name = 'Roles' and u.email = 'role-check@example.com'
                             """)).hasMessageContaining("memberships_role_valid");
-        }
-    }
-
-    private static void liquibase(String command, Map<String, Object> arguments) throws Exception {
-        try (var connection = ownerConnection()) {
-            Database database =
-                    DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(connection));
-            var parameters = new ChangeLogParameters(database);
-            parameters.set("app_role", TestcontainersConfiguration.APP_USER);
-            Scope.child(Scope.Attr.resourceAccessor, new ClassLoaderResourceAccessor(), () -> {
-                var scope = new CommandScope(command)
-                        .addArgumentValue(DbUrlConnectionArgumentsCommandStep.DATABASE_ARG, database)
-                        .addArgumentValue(DatabaseChangelogCommandStep.CHANGELOG_FILE_ARG, CHANGELOG)
-                        .addArgumentValue(DatabaseChangelogCommandStep.CHANGELOG_PARAMETERS, parameters);
-                arguments.forEach(scope::addArgumentValue);
-                scope.execute();
-            });
         }
     }
 
