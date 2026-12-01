@@ -82,15 +82,27 @@ jobs:
     needs: changes
     if: needs.changes.outputs.gateway == 'true' && needs.changes.outputs.has-gateway == 'true'
     uses: ./.github/workflows/java-service.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
     with:
       working-directory: gateway
+    secrets:
+      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
 
   core:
     needs: changes
     if: needs.changes.outputs.core == 'true' && needs.changes.outputs.has-core == 'true'
     uses: ./.github/workflows/java-service.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
     with:
       working-directory: core
+    secrets:
+      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
 
   web:
     needs: changes

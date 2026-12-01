@@ -1,4 +1,4 @@
-# Reusable format check + test job for a Maven-built Spring Boot service.
+# Reusable jobs for a Maven-built Spring Boot service: format check, tests and Qodana analysis.
 name: Java service
 
 on:
@@ -7,6 +7,9 @@ on:
       working-directory:
         required: true
         type: string
+    secrets:
+      QODANA_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -29,3 +32,29 @@ jobs:
         run: ./mvnw -B spotless:check
       - name: Test
         run: ./mvnw -B verify
+
+  qodana:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # PR summary comment
+      checks: write # inline annotations
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Qodana scan
+        uses: JetBrains/qodana-action@v2026.3
+        env:
+          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+        with:
+          args: --project-dir,${{ inputs.working-directory }}
+          pr-mode: false
+          use-caches: true
+          additional-cache-key: ${{ inputs.working-directory }}
+          post-pr-comment: true
+          use-annotations: true
+          upload-result: true
+          artifact-name: qodana-report-${{ inputs.working-directory }}
+          push-fixes: none
