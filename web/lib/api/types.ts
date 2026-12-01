@@ -57,3 +57,19 @@ export type InvitationPreview = {
   role: Role
   status: "PENDING" | "EXPIRED" | "ACCEPTED"
 }
+
+/** UPLOADED while the ingestion worker is still on it. */
+export type DocumentStatus = "UPLOADED" | "PARSED" | "FAILED"
+
+export type AtlasDocument = {
+  id: string
+  filename: string
+  contentType: string
+  sizeBytes: number
+  status: DocumentStatus
+  failureReason: string | null
+  /** Pages found, once a PDF is parsed. */
+  pageCount?: number | null
+  createdAt: string
+  updatedAt: string
+}
