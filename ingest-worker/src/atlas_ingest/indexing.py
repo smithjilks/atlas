@@ -1,0 +1,50 @@
+"""Making a parsed document searchable: chunk, embed, store sections, index."""
+
+import logging
+
+from atlas_ingest.chunking import Tokenizer, chunk
+from atlas_ingest.embeddings import Embedder
+from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.index import ChunkIndex, IndexedDocument
+from atlas_ingest.parsing import ParsedDocument
+from atlas_ingest.sections import SectionStore
+
+logger = logging.getLogger(__name__)
+
+
+class DocumentIndexing:
+    """Every step is repeatable: sections and points are keyed by document version and
+    position, so indexing the same version again overwrites rather than duplicates."""
+
+    def __init__(
+        self,
+        tokenizer: Tokenizer,
+        embedder: Embedder,
+        sections: SectionStore,
+        index: ChunkIndex,
+        max_tokens: int = 500,
+        overlap: float = 0.15,
+    ) -> None:
+        self._tokenizer = tokenizer
+        self._embedder = embedder
+        self._sections = sections
+        self._index = index
+        self._max_tokens = max_tokens
+        self._overlap = overlap
+
+    def index(self, event: DocumentUploaded, parsed: ParsedDocument) -> int:
+        """Indexes the document and returns how many chunks it has."""
+        chunked = chunk(parsed.blocks, self._tokenizer, self._max_tokens, self._overlap)
+        document = IndexedDocument(
+            event.tenant_id, event.document_id, event.content_hash, event.filename
+        )
+        vectors = self._embedder.embed_documents([c.embedding_text for c in chunked.chunks])
+        self._sections.replace(document, chunked.sections)
+        self._index.replace(document, chunked.chunks, vectors)
+        logger.info(
+            "Indexed document %s: %d sections, %d chunks",
+            event.document_id,
+            len(chunked.sections),
+            len(chunked.chunks),
+        )
+        return len(chunked.chunks)

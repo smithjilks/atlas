@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     s3_secret_key: str = Field("", validation_alias=_shared("S3_SECRET_KEY"))
     s3_bucket: str = Field("atlas-documents", validation_alias=_shared("S3_BUCKET_DOCUMENTS"))
 
+    # Search: chunks of up to chunk_max_tokens (counted by the embedding model's tokenizer),
+    # each repeating chunk_overlap of the one before, in one Qdrant collection for all tenants.
+    qdrant_url: str = Field("http://localhost:6333", validation_alias=_shared("QDRANT_URL"))
+    qdrant_collection: str = "atlas_chunks"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_batch_size: int = 32
+    chunk_max_tokens: int = 500
+    chunk_overlap: float = 0.15
+
     # The worker's own schema ("ingest") in the shared Postgres, reached as its own role.
     postgres_host: str = Field("localhost", validation_alias=_shared("POSTGRES_HOST"))
     postgres_port: int = Field(5432, validation_alias=_shared("POSTGRES_PORT"))

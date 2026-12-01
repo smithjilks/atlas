@@ -1,10 +1,11 @@
-"""The ingestion use case: fetch an uploaded file, parse it, store the result."""
+"""The ingestion use case: fetch an uploaded file, parse it, store the result, index it."""
 
 import hashlib
 import logging
 from dataclasses import dataclass
 
 from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import DocumentParser, UnparseableDocumentError
 from atlas_ingest.storage import ObjectStore
 
@@ -18,6 +19,7 @@ class Parsed:
     parsed_key: str
     page_count: int
     text_length: int
+    chunk_count: int = 0
 
 
 def parsed_key(event: DocumentUploaded) -> str:
@@ -27,12 +29,19 @@ def parsed_key(event: DocumentUploaded) -> str:
 
 
 class DocumentIngestion:
-    def __init__(self, store: ObjectStore, parser: DocumentParser) -> None:
+    def __init__(
+        self,
+        store: ObjectStore,
+        parser: DocumentParser,
+        indexing: DocumentIndexing | None = None,
+    ) -> None:
         self._store = store
         self._parser = parser
+        self._indexing = indexing
 
     def ingest(self, event: DocumentUploaded) -> Parsed:
-        """Parses the event's file and stores Docling's document next to it.
+        """Parses the event's file, stores Docling's document next to it, and indexes it for
+        search.
 
         Raises UnparseableDocumentError for files that can never be parsed; any other error
         (storage unreachable, say) is worth retrying.
@@ -51,4 +60,5 @@ class DocumentIngestion:
             parsed.page_count,
             parsed.text_length,
         )
-        return Parsed(key, parsed.page_count, parsed.text_length)
+        chunks = self._indexing.index(event, parsed) if self._indexing else 0
+        return Parsed(key, parsed.page_count, parsed.text_length, chunks)

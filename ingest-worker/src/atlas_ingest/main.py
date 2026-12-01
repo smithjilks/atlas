@@ -3,22 +3,28 @@
 import logging
 import signal
 
+from qdrant_client import QdrantClient
+
 from atlas_ingest.config import Settings, get_settings
 from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
+from atlas_ingest.embeddings import SentenceTransformerEmbedder
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.handler import UploadHandler
+from atlas_ingest.index import QdrantChunkIndex
+from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.kafka_consumer import EventConsumer, MessageSource, kafka_source
 from atlas_ingest.ledger import Ledger, PostgresLedger, migrate
 from atlas_ingest.parsing import DoclingParser
 from atlas_ingest.publisher import EventPublisher, KafkaPublisher
+from atlas_ingest.sections import PostgresSectionStore, SectionStore
 from atlas_ingest.storage import S3ObjectStore
 
 logger = logging.getLogger(__name__)
 
 
-def build_ingestion(settings: Settings) -> DocumentIngestion:
+def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentIngestion:
     store = S3ObjectStore(
         settings.s3_bucket,
         settings.s3_endpoint,
@@ -26,7 +32,22 @@ def build_ingestion(settings: Settings) -> DocumentIngestion:
         settings.s3_access_key,
         settings.s3_secret_key,
     )
-    return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr))
+    embedder = SentenceTransformerEmbedder(
+        settings.embedding_model, batch_size=settings.embedding_batch_size
+    )
+    index = QdrantChunkIndex(
+        QdrantClient(url=settings.qdrant_url), settings.qdrant_collection, embedder.dimension
+    )
+    index.ensure_collection()
+    indexing = DocumentIndexing(
+        embedder.tokenizer(),
+        embedder,
+        sections,
+        index,
+        settings.chunk_max_tokens,
+        settings.chunk_overlap,
+    )
+    return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing)
 
 
 def build_consumer(
@@ -57,14 +78,16 @@ def main(settings: Settings | None = None) -> None:
     logger.info("%s started (environment=%s)", settings.service_name, settings.environment)
     migrate(settings.migrations_url)
     ledger = PostgresLedger(settings.database_conninfo)
+    sections = PostgresSectionStore(settings.database_conninfo)
     publisher = KafkaPublisher(settings.kafka_bootstrap_servers)
-    consumer = build_consumer(settings, build_ingestion(settings), ledger, publisher)
+    consumer = build_consumer(settings, build_ingestion(settings, sections), ledger, publisher)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: consumer.stop())
     try:
         consumer.run()
     finally:
         ledger.close()
+        sections.close()
 
 
 if __name__ == "__main__":
