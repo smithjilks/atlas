@@ -1,0 +1,9 @@
+# Shared Ruff config for all Python services.
+line-length = 100
+target-version = "py313"
+
+[lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF", "PT"]
+
+[lint.isort]
+known-first-party = ["atlas_ai", "atlas_ingest"]
