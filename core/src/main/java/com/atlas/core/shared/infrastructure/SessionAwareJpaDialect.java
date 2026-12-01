@@ -4,7 +4,6 @@ import com.atlas.core.shared.Sessions;
 import jakarta.persistence.EntityManager;
 import java.sql.SQLException;
 import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 import org.springframework.orm.jpa.vendor.HibernateJpaDialect;
 import org.springframework.transaction.TransactionDefinition;
 
@@ -20,8 +19,7 @@ import org.springframework.transaction.TransactionDefinition;
 class SessionAwareJpaDialect extends HibernateJpaDialect {
 
     @Override
-    public @Nullable Object beginTransaction(EntityManager entityManager, TransactionDefinition definition)
-            throws SQLException {
+    public Object beginTransaction(EntityManager entityManager, TransactionDefinition definition) throws SQLException {
         Object transactionData = super.beginTransaction(entityManager, definition);
         Sessions.current()
                 .ifPresent(
