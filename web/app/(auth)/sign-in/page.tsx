@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Sign in · Atlas" }
 export default async function SignInPage({
   searchParams,
 }: PageProps<"/sign-in">) {
-  const { next, ended } = await searchParams
+  const { next, ended, left } = await searchParams
   const returnTo = safeReturnPath(typeof next === "string" ? next : undefined)
   const signUpHref =
     returnTo === "/"
@@ -28,9 +28,11 @@ export default async function SignInPage({
       <CardHeader>
         <CardTitle className="text-2xl text-heading">Sign in</CardTitle>
         <CardDescription>
-          {ended
-            ? "Your session has ended. Sign in again to continue."
-            : "Welcome back. Sign in to ask your team’s documents."}
+          {typeof left === "string"
+            ? `You left ${left}. Sign in to continue in your other workspaces.`
+            : ended
+              ? "Your session has ended. Sign in again to continue."
+              : "Welcome back. Sign in to ask your team’s documents."}
         </CardDescription>
       </CardHeader>
       <CardContent>
