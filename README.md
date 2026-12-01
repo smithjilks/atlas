@@ -14,7 +14,7 @@ flowchart LR
     user([Browser]) --> web[web<br/>Next.js + shadcn/ui]
     web --> gw[gateway<br/>Spring Cloud Gateway<br/>JWT check · rate limits · routing]
 
-    gw -->|lb://core-api| core[core-api<br/>Spring Boot modular monolith<br/>identity · tenancy · documents]
+    gw -->|lb://core| core[core<br/>Spring Boot modular monolith<br/>identity · tenancy · documents]
     gw -->|lb://ai-service| ai[ai-service<br/>FastAPI<br/>retrieval · generation · agents]
     gw --> redis[(Redis<br/>rate limits · cache)]
 
@@ -41,13 +41,13 @@ flowchart LR
 | --- | --- | --- |
 | `web/` | Next.js, shadcn/ui, tweakcn | Chat UI, document upload, admin views |
 | `gateway/` | Spring Cloud Gateway (reactive), Spring Security | Edge: JWT validation, per-tenant rate limits, routing, streaming. No database |
-| `core-api/` | Spring Boot (MVC + JPA), Spring Modulith, Liquibase | Users, tenants, login, document uploads, outbox, conversations |
+| `core/` | Spring Boot (MVC + JPA), Spring Modulith, Liquibase | Users, tenants, login, document uploads, outbox, conversations |
 | `ai-service/` | Python, FastAPI | All AI logic: retrieval, prompting, generation, agents, guardrails |
 | `ingest-worker/` | Python | Consumes document events, then parses, chunks, embeds and indexes |
 | `infra/` | Docker Compose (dev), Helm (Day 14) | Infrastructure as code |
 
 The design keeps responsibilities apart: the gateway only handles cross-cutting edge
-concerns, `core-api` owns the business data, and the Python services own the AI work and know
+concerns, `core` owns the business data, and the Python services own the AI work and know
 nothing about authentication. Each service reads all of its configuration from
 environment variables, so the same image runs locally, in CI and in Kubernetes.
 
@@ -55,7 +55,7 @@ environment variables, so the same image runs locally, in CI and in Kubernetes.
 
 - Docker with Compose v2
 - [uv](https://docs.astral.sh/uv/) for the Python services
-- Java 25 (`gateway` and `core-api` ship Maven wrappers)
+- Java 25 (`gateway` and `core` ship Maven wrappers)
 - Node 22+ and pnpm
 - [pre-commit](https://pre-commit.com/)
 
@@ -89,7 +89,7 @@ To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
 ```
 atlas/
 ├── gateway/          Spring Cloud Gateway (edge)
-├── core-api/         Spring Boot business API (modular monolith)
+├── core/             Spring Boot business API (modular monolith)
 ├── ai-service/       FastAPI AI service
 ├── ingest-worker/    Python ingestion worker
 ├── web/              Next.js front end

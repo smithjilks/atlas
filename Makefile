@@ -7,7 +7,7 @@ SHELL         := /bin/bash
 COMPOSE     := docker compose
 PY_SERVICES := ai-service ingest-worker
 # Services are generated on different days; targets skip ones that don't exist yet.
-JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core-api/pom.xml))
+JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up down clean ps logs test lint fmt \
@@ -63,7 +63,7 @@ fmt-python: ## Format the Python services
 	@for svc in $(PY_SERVICES); do echo "==> $$svc"; \
 		uv run --directory $$svc ruff check --fix . && uv run --directory $$svc ruff format .; done
 
-## ---------- Java services (gateway, core-api) ----------
+## ---------- Java services (gateway, core) ----------
 
 test-java: ## Test the Java services
 	@$(call for_java,./mvnw -B verify)

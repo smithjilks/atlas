@@ -20,21 +20,21 @@ jobs:
       pull-requests: read
     outputs:
       gateway: ${{ steps.filter.outputs.gateway }}
-      core-api: ${{ steps.filter.outputs.core-api }}
+      core: ${{ steps.filter.outputs.core }}
       ai-service: ${{ steps.filter.outputs.ai-service }}
       ingest-worker: ${{ steps.filter.outputs.ingest-worker }}
       web: ${{ steps.filter.outputs.web }}
       infra: ${{ steps.filter.outputs.infra }}
       has-gateway: ${{ steps.exists.outputs.gateway }}
-      has-core-api: ${{ steps.exists.outputs.core-api }}
+      has-core: ${{ steps.exists.outputs.core }}
       has-web: ${{ steps.exists.outputs.web }}
     steps:
       - uses: actions/checkout@v7
-      # gateway/, core-api/ and web/ are generated later; skip their jobs until they exist.
+      # gateway/, core/ and web/ are generated later; skip their jobs until they exist.
       - id: exists
         run: |
           echo "gateway=$([ -f gateway/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "core-api=$([ -f core-api/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "core=$([ -f core/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "web=$([ -f web/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@v4
         id: filter
@@ -46,9 +46,9 @@ jobs:
             gateway:
               - *shared
               - gateway/**
-            core-api:
+            core:
               - *shared
-              - core-api/**
+              - core/**
             ai-service:
               - *shared
               - ai-service/**
@@ -85,12 +85,12 @@ jobs:
     with:
       working-directory: gateway
 
-  core-api:
+  core:
     needs: changes
-    if: needs.changes.outputs.core-api == 'true' && needs.changes.outputs.has-core-api == 'true'
+    if: needs.changes.outputs.core == 'true' && needs.changes.outputs.has-core == 'true'
     uses: ./.github/workflows/java-service.yml
     with:
-      working-directory: core-api
+      working-directory: core
 
   web:
     needs: changes
@@ -129,7 +129,7 @@ jobs:
   # Single required check for branch protection: passes when every job that ran passed.
   ci-ok:
     if: always()
-    needs: [changes, ai-service, ingest-worker, gateway, core-api, web, infra]
+    needs: [changes, ai-service, ingest-worker, gateway, core, web, infra]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job failed or was cancelled
