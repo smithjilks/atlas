@@ -1,0 +1,33 @@
+/** Shapes returned by the Atlas API (core, through the gateway). */
+
+export type Permission =
+  | "ASK"
+  | "DOCUMENTS_READ"
+  | "DOCUMENTS_WRITE"
+  | "MEMBERS_MANAGE"
+  | "TENANT_MANAGE"
+
+export type Role = "ADMIN" | "EDITOR" | "MEMBER"
+
+export type User = {
+  id: string
+  email: string
+  displayName: string
+}
+
+export type TenantMembership = {
+  id: string
+  name: string
+  role: Role
+  permissions: Permission[]
+}
+
+/** Returned by sign-up, sign-in, tenant switching and GET /api/auth/session. */
+export type Session = {
+  accessToken?: string
+  tokenType?: string
+  expiresAt?: string
+  user: User
+  tenant?: TenantMembership
+  tenants: TenantMembership[]
+}
