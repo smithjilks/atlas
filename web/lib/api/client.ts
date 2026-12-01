@@ -7,6 +7,7 @@ import { GATEWAY_URL } from "./gateway"
 
 type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE"
+  /** Sent as JSON, or as multipart when it is FormData. */
   body?: unknown
   /** Send without the signed-in user's token (sign-in, sign-up, refresh, invite lookup). */
   anonymous?: boolean
@@ -21,7 +22,8 @@ export async function api<T>(
   options: RequestOptions = {}
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" }
-  if (options.body !== undefined) {
+  const multipart = options.body instanceof FormData
+  if (options.body !== undefined && !multipart) {
     headers["Content-Type"] = "application/json"
   }
   if (!options.anonymous) {
@@ -33,7 +35,12 @@ export async function api<T>(
   const response = await fetch(`${GATEWAY_URL}${path}`, {
     method: options.method ?? "GET",
     headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body:
+      options.body === undefined
+        ? undefined
+        : multipart
+          ? (options.body as FormData)
+          : JSON.stringify(options.body),
     cache: "no-store",
   })
   if (!response.ok) {

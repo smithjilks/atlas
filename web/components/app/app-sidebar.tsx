@@ -1,6 +1,6 @@
 "use client"
 
-import { House, Mail, Users, type LucideIcon } from "lucide-react"
+import { FileText, House, Mail, Users, type LucideIcon } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
@@ -33,7 +33,10 @@ export function AppSidebar({
   const pathname = usePathname()
   const canManageMembers = session.tenant.permissions.includes("MEMBERS_MANAGE")
 
-  const main: NavItem[] = [{ href: "/", label: "Home", icon: House }]
+  const main: NavItem[] = [
+    { href: "/", label: "Home", icon: House },
+    { href: "/documents", label: "Documents", icon: FileText },
+  ]
   const team: NavItem[] = [
     { href: "/members", label: "Members", icon: Users },
     ...(canManageMembers
