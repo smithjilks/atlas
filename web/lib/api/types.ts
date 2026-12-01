@@ -39,3 +39,11 @@ export type Member = {
   role: Role
   joinedAt: string
 }
+
+export type Invitation = {
+  id: string
+  email: string
+  role: Role
+  createdAt: string
+  expiresAt: string
+}
