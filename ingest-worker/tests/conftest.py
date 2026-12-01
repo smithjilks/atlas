@@ -1,5 +1,8 @@
 import socket
+import time
 from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from testcontainers.core.container import DockerContainer
@@ -63,3 +66,70 @@ def s3_endpoint() -> Iterator[str]:
     )
     with container:
         yield f"http://{container.get_container_host_ip()}:{container.get_exposed_port(9000)}"
+
+
+POSTGRES_IMAGE = "postgres:18-alpine"
+INGEST_USER = "atlas_ingest"
+INGEST_PASSWORD = "atlas-ingest-test-password"
+INIT_SCRIPT = Path(__file__).resolve().parents[2] / "infra/postgres/init/30-ingest.sh"
+
+
+@dataclass(frozen=True)
+class Database:
+    host: str
+    port: int
+    name: str
+    owner: str
+    owner_password: str
+
+
+@pytest.fixture(scope="session")
+def database() -> Iterator[Database]:
+    """Postgres as compose sets it up: the same image and the worker's init script."""
+    container = (
+        DockerContainer(POSTGRES_IMAGE)
+        .with_env("POSTGRES_DB", "atlas")
+        .with_env("POSTGRES_USER", "atlas")
+        .with_env("POSTGRES_PASSWORD", "atlas")
+        .with_env("POSTGRES_INGEST_USER", INGEST_USER)
+        .with_env("POSTGRES_INGEST_PASSWORD", INGEST_PASSWORD)
+        .with_volume_mapping(str(INIT_SCRIPT), "/docker-entrypoint-initdb.d/30-ingest.sh", "ro")
+        .with_exposed_ports(5432)
+        .waiting_for(
+            # The server restarts once after the init scripts, so wait for the second start.
+            LogMessageWaitStrategy(
+                "database system is ready to accept connections"
+            ).with_startup_timeout(60)
+        )
+    )
+    with container:
+        db = Database(
+            container.get_container_host_ip(),
+            int(container.get_exposed_port(5432)),
+            "atlas",
+            "atlas",
+            "atlas",
+        )
+        _wait_for_ingest_role(db)
+        yield db
+
+
+def _wait_for_ingest_role(db: Database) -> None:
+    import psycopg
+
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            with psycopg.connect(
+                host=db.host,
+                port=db.port,
+                dbname=db.name,
+                user=INGEST_USER,
+                password=INGEST_PASSWORD,
+                connect_timeout=2,
+            ):
+                return
+        except psycopg.OperationalError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)

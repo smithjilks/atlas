@@ -5,6 +5,7 @@ compose and core use; a .env in this folder overrides it.
 """
 
 from functools import lru_cache
+from urllib.parse import quote
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +43,27 @@ class Settings(BaseSettings):
     s3_access_key: str = Field("", validation_alias=_shared("S3_ACCESS_KEY"))
     s3_secret_key: str = Field("", validation_alias=_shared("S3_SECRET_KEY"))
     s3_bucket: str = Field("atlas-documents", validation_alias=_shared("S3_BUCKET_DOCUMENTS"))
+
+    # The worker's own schema ("ingest") in the shared Postgres, reached as its own role.
+    postgres_host: str = Field("localhost", validation_alias=_shared("POSTGRES_HOST"))
+    postgres_port: int = Field(5432, validation_alias=_shared("POSTGRES_PORT"))
+    postgres_db: str = Field("atlas", validation_alias=_shared("POSTGRES_DB"))
+    postgres_user: str = Field("atlas_ingest", validation_alias=_shared("POSTGRES_INGEST_USER"))
+    postgres_password: str = Field("", validation_alias=_shared("POSTGRES_INGEST_PASSWORD"))
+
+    @property
+    def database_conninfo(self) -> str:
+        return (
+            f"host={self.postgres_host} port={self.postgres_port} dbname={self.postgres_db}"
+            f" user={self.postgres_user} password={self.postgres_password}"
+        )
+
+    @property
+    def migrations_url(self) -> str:
+        return (
+            f"postgresql+psycopg://{quote(self.postgres_user)}:{quote(self.postgres_password)}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
 
     # Docling. OCR reads text from scanned pages; it is slow, so it is off unless needed.
     parse_ocr: bool = False
