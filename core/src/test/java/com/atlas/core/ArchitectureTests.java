@@ -21,10 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 @AnalyzeClasses(packages = "com.atlas.core", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTests {
 
-    private static final String DOMAIN = "..domain..";
-    private static final String APPLICATION = "..application..";
-    private static final String INFRASTRUCTURE = "..infrastructure..";
-    private static final String WEB = "..web..";
+    // Scoped to Atlas's packages: a bare "..web.." would also match org.springframework.web.
+    private static final String DOMAIN = "com.atlas.core..domain..";
+    private static final String APPLICATION = "com.atlas.core..application..";
+    private static final String INFRASTRUCTURE = "com.atlas.core..infrastructure..";
+    private static final String WEB = "com.atlas.core..web..";
 
     @ArchTest
     static final ArchRule domainDependsOnNothingOutward = noClasses()

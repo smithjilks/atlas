@@ -1,0 +1,49 @@
+package com.atlas.core.auth.infrastructure;
+
+import com.atlas.core.shared.Session;
+import com.atlas.core.tenancy.Role;
+import java.util.List;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+
+/**
+ * An authenticated request: the token's session plus the permissions of the user's current role.
+ * Authorities are permission names (e.g. MEMBERS_MANAGE), so endpoints check permissions, not roles.
+ */
+class SessionAuthentication extends AbstractAuthenticationToken {
+
+    private final Session session;
+    private final Jwt token;
+
+    SessionAuthentication(Session session, Role role, Jwt token) {
+        super(
+                role == null
+                        ? List.of()
+                        : role.permissions().stream()
+                                .map(permission -> new SimpleGrantedAuthority(permission.name()))
+                                .toList());
+        this.session = session;
+        this.token = token;
+        setAuthenticated(true);
+    }
+
+    Session session() {
+        return session;
+    }
+
+    @Override
+    public Object getPrincipal() {
+        return session;
+    }
+
+    @Override
+    public Object getCredentials() {
+        return token;
+    }
+
+    @Override
+    public String getName() {
+        return session.userId().toString();
+    }
+}

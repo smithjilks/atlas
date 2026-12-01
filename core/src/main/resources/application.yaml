@@ -13,6 +13,9 @@ spring:
     # The app logs in as a role that can't bypass row-level security; only migrations use the owner.
     username: ${POSTGRES_APP_USER:atlas_app}
     password: ${POSTGRES_APP_PASSWORD:}
+  mvc:
+    problemdetails:
+      enabled: true
   jpa:
     open-in-view: false
     hibernate:
@@ -32,6 +35,14 @@ spring:
 
 server:
   port: ${CORE_PORT:8081}
+
+atlas:
+  auth:
+    issuer: ${ATLAS_AUTH_ISSUER:atlas}
+    token-ttl: ${ATLAS_AUTH_TOKEN_TTL:15m}
+    # PEM locations (e.g. file:/run/secrets/atlas-auth.key). Unset in development: a key is generated.
+    private-key: ${ATLAS_AUTH_PRIVATE_KEY:}
+    public-key: ${ATLAS_AUTH_PUBLIC_KEY:}
 
 management:
   endpoints:
