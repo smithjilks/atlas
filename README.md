@@ -72,16 +72,21 @@ Run `make` to list every command.
 
 | Service | Port(s) on localhost | Notes |
 | --- | --- | --- |
-| Postgres | 5432 | |
+| Postgres | 5432 | Logical WAL on, for Debezium |
 | Redis | 6379 | |
 | Qdrant | 6333 (HTTP), 6334 (gRPC) | Dashboard at http://localhost:6333/dashboard |
 | Neo4j | 7474 (browser), 7687 (Bolt) | `graph` profile, on by default in `.env` |
 | Kafka | 29092 | Containers use `kafka:9092` |
+| Kafka Connect (Debezium) | 8083 (REST) | Streams the outbox table to Kafka; `make connector` shows its status |
 | Object store (RustFS) | 9000 (S3 API), 9001 (console) | S3-compatible; replaces MinIO, which no longer publishes images |
 | Consul | 8500 | UI at http://localhost:8500 |
 | Mailpit | 1025 (SMTP), 8025 (inbox) | Catches every email core sends; read them at http://localhost:8025 |
 
 To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
+
+A Postgres volume created before change data capture was added lacks the Debezium role and
+publication: run `make cdc-setup` once (it is safe to repeat), after adding `POSTGRES_CDC_USER`
+and `POSTGRES_CDC_PASSWORD` from `.env.example` to `.env`.
 
 ## Repository layout
 
