@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Works out which services a change touches, so only those build.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      gateway: ${{ steps.filter.outputs.gateway }}
+      core: ${{ steps.filter.outputs.core }}
+      ai-service: ${{ steps.filter.outputs.ai-service }}
+      ingest-worker: ${{ steps.filter.outputs.ingest-worker }}
+      web: ${{ steps.filter.outputs.web }}
+      infra: ${{ steps.filter.outputs.infra }}
+      has-gateway: ${{ steps.exists.outputs.gateway }}
+      has-core: ${{ steps.exists.outputs.core }}
+      has-web: ${{ steps.exists.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+      # gateway/, core/ and web/ are generated later; skip their jobs until they exist.
+      - id: exists
+        run: |
+          echo "gateway=$([ -f gateway/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "core=$([ -f core/pom.xml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "web=$([ -f web/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            shared: &shared
+              - .github/workflows/**
+              - ruff.toml
+            gateway:
+              - *shared
+              - gateway/**
+            core:
+              - *shared
+              - core/**
+            ai-service:
+              - *shared
+              - ai-service/**
+            ingest-worker:
+              - *shared
+              - ingest-worker/**
+            web:
+              - *shared
+              - web/**
+            infra:
+              - *shared
+              - compose.yaml
+              - .env.example
+              - infra/**
+
+  ai-service:
+    needs: changes
+    if: needs.changes.outputs.ai-service == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: ai-service
+
+  ingest-worker:
+    needs: changes
+    if: needs.changes.outputs.ingest-worker == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: ingest-worker
+
+  gateway:
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true' && needs.changes.outputs.has-gateway == 'true'
+    uses: ./.github/workflows/java-service.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    with:
+      working-directory: gateway
+    secrets:
+      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+
+  core:
+    needs: changes
+    if: needs.changes.outputs.core == 'true' && needs.changes.outputs.has-core == 'true'
+    uses: ./.github/workflows/java-service.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    with:
+      working-directory: core
+    secrets:
+      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.has-web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+      - name: Build
+        run: pnpm build
+
+  infra:
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose file
+        run: cp .env.example .env && docker compose config --quiet
+
+  # Single required check for branch protection: passes when every job that ran passed.
+  ci-ok:
+    if: always()
+    needs: [changes, ai-service, ingest-worker, gateway, core, web, infra]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "All required jobs passed or were skipped."

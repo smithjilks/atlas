@@ -1,0 +1,23 @@
+# Qodana static analysis for this service: https://www.jetbrains.com/help/qodana/qodana-yaml.html
+# Runs in CI from .github/workflows/java-service.yml with --project-dir pointing here.
+# Do not store secrets here: the file is included in the Qodana report.
+version: "1.0"
+
+linter: jetbrains/qodana-jvm-community:2026.3
+projectJDK: "25"
+
+profile:
+  name: qodana.recommended
+
+exclude:
+  - name: All
+    paths:
+      - target
+      - .mvn
+
+# Quality gate: fail the job on any critical or high-severity problem.
+# Code coverage and license gates need a paid Qodana plan; JaCoCo covers coverage locally.
+failureConditions:
+  severityThresholds:
+    critical: 0
+    high: 0

@@ -1,0 +1,104 @@
+# Atlas developer commands. Run `make` or `make help` to list them.
+
+SHELL         := /bin/bash
+.SHELLFLAGS   := -eu -o pipefail -c
+.DEFAULT_GOAL := help
+
+COMPOSE     := docker compose
+PY_SERVICES := ai-service ingest-worker
+# Services are generated on different days; targets skip ones that don't exist yet.
+JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
+HAS_WEB       := $(wildcard web/package.json)
+
+.PHONY: help env up down clean ps logs test lint fmt \
+        test-python lint-python fmt-python \
+        test-java lint-java fmt-java \
+        test-web lint-web fmt-web
+
+help: ## List available commands
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+## ---------- Infrastructure ----------
+
+env: .env ## Create .env from .env.example if it doesn't exist
+
+.env:
+	cp .env.example .env
+	@echo "Created .env from .env.example; change the secrets before sharing anything."
+
+up: .env ## Start infrastructure and wait until every service is healthy
+	$(COMPOSE) up -d --wait --wait-timeout 180
+	@$(COMPOSE) ps
+
+down: ## Stop infrastructure (keeps data volumes)
+	$(COMPOSE) down
+
+clean: ## Stop infrastructure and delete all data volumes
+	$(COMPOSE) down -v --remove-orphans
+
+ps: ## Show infrastructure status
+	$(COMPOSE) ps
+
+logs: ## Follow logs; one service with `make logs s=kafka`
+	$(COMPOSE) logs -f $(s)
+
+## ---------- Quality gates (all services) ----------
+
+test: test-python test-java test-web ## Run every service's tests
+
+lint: lint-python lint-java lint-web ## Run every linter and format check
+
+fmt: fmt-python fmt-java fmt-web ## Auto-format every service
+
+## ---------- Python services ----------
+
+test-python: ## Test the Python services
+	@for svc in $(PY_SERVICES); do echo "==> $$svc"; uv run --directory $$svc pytest; done
+
+lint-python: ## Lint and format-check the Python services
+	@for svc in $(PY_SERVICES); do echo "==> $$svc"; \
+		uv run --directory $$svc ruff check . && uv run --directory $$svc ruff format --check .; done
+
+fmt-python: ## Format the Python services
+	@for svc in $(PY_SERVICES); do echo "==> $$svc"; \
+		uv run --directory $$svc ruff check --fix . && uv run --directory $$svc ruff format .; done
+
+## ---------- Java services (gateway, core) ----------
+
+test-java: ## Test the Java services
+	@$(call for_java,./mvnw -B verify)
+
+lint-java: ## Format-check the Java services (Spotless)
+	@$(call for_java,./mvnw -B spotless:check)
+
+fmt-java: ## Format the Java services (Spotless)
+	@$(call for_java,./mvnw -B spotless:apply)
+
+# Runs a command in each generated Java service, or says there are none yet.
+define for_java
+	if [ -z "$(JAVA_SERVICES)" ]; then echo "==> no Java services generated yet, skipping"; fi; \
+	for svc in $(JAVA_SERVICES); do echo "==> $$svc"; (cd $$svc && $(1)); done
+endef
+
+## ---------- Web (Next.js) ----------
+
+test-web: ## Type-check and build the web app
+ifneq ($(HAS_WEB),)
+	pnpm -C web exec tsc --noEmit && pnpm -C web build
+else
+	@echo "==> web not generated yet, skipping"
+endif
+
+lint-web: ## Lint the web app
+ifneq ($(HAS_WEB),)
+	pnpm -C web lint
+else
+	@echo "==> web not generated yet, skipping"
+endif
+
+fmt-web: ## Fix lint issues in the web app
+ifneq ($(HAS_WEB),)
+	pnpm -C web lint --fix
+else
+	@echo "==> web not generated yet, skipping"
+endif

@@ -1,0 +1,5 @@
+# Test profile: no service registry in tests; infrastructure comes from Testcontainers.
+spring:
+  cloud:
+    consul:
+      enabled: false
