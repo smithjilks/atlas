@@ -5,8 +5,12 @@ description = "Atlas ingestion worker: parses, chunks and indexes documents."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "boto3>=1.44",
     "confluent-kafka>=2.16",
+    "docling>=2.155",
     "pydantic-settings>=2.6",
+    "torch>=2.15",
+    "torchvision>=0.29",
 ]
 
 [project.scripts]
@@ -30,3 +34,14 @@ packages = ["src/atlas_ingest"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+
+# Docling runs its layout and table models with PyTorch. Workers run on CPU, so take PyTorch from
+# its CPU-only index: the default wheels bundle CUDA and are several gigabytes larger.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
