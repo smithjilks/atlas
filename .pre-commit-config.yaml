@@ -32,12 +32,19 @@ repos:
 
   - repo: local
     hooks:
-      # Formats Java with Spotless (configured in gateway/pom.xml).
-      - id: spotless
+      # Formats Java with Spotless (configured in each service's pom.xml).
+      - id: spotless-gateway
         name: spotless (gateway)
         language: system
         entry: bash -c 'cd gateway && ./mvnw -q spotless:apply'
         files: ^gateway/.*\.(java|xml)$
+        pass_filenames: false
+
+      - id: spotless-core-api
+        name: spotless (core-api)
+        language: system
+        entry: bash -c 'cd core-api && ./mvnw -q spotless:apply'
+        files: ^core-api/.*\.(java|xml)$
         pass_filenames: false
 
       # Lints staged web files with the project's own ESLint config.

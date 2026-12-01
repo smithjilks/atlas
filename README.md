@@ -12,11 +12,14 @@ or querying a SQL database. Multi-tenant: every company's data stays isolated.
 ```mermaid
 flowchart LR
     user([Browser]) --> web[web<br/>Next.js + shadcn/ui]
-    web --> gw[gateway<br/>Spring Boot<br/>auth · tenants · rate limits]
+    web --> gw[gateway<br/>Spring Cloud Gateway<br/>JWT check · rate limits · routing]
 
-    gw -->|routes by service name| ai[ai-service<br/>FastAPI<br/>retrieval · generation · agents]
-    gw --> pg[(Postgres<br/>users · tenants · documents · outbox)]
-    gw --> s3[(Object store<br/>S3 API)]
+    gw -->|lb://core-api| core[core-api<br/>Spring Boot modular monolith<br/>identity · tenancy · documents]
+    gw -->|lb://ai-service| ai[ai-service<br/>FastAPI<br/>retrieval · generation · agents]
+    gw --> redis[(Redis<br/>rate limits · cache)]
+
+    core --> pg[(Postgres<br/>users · tenants · documents · outbox)]
+    core --> s3[(Object store<br/>S3 API)]
 
     pg -. outbox events .-> kafka{{Kafka}}
     kafka --> ingest[ingest-worker<br/>parse · chunk · embed]
@@ -26,30 +29,33 @@ flowchart LR
 
     ai --> qd
     ai --> neo
-    ai --> redis[(Redis<br/>cache)]
+    ai --> redis
     ai --> llm[[LLM provider]]
 
     consul[/Consul<br/>service registry/] -.- gw
+    consul -.- core
     consul -.- ai
 ```
 
 | Component | Tech | Responsibility |
 | --- | --- | --- |
 | `web/` | Next.js, shadcn/ui, tweakcn | Chat UI, document upload, admin views |
-| `gateway/` | Spring Boot, Spring Cloud Gateway, Spring Security | Authentication, tenants, rate limiting, uploads, routing |
+| `gateway/` | Spring Cloud Gateway (reactive), Spring Security | Edge: JWT validation, per-tenant rate limits, routing, streaming. No database |
+| `core-api/` | Spring Boot (MVC + JPA), Spring Modulith, Liquibase | Users, tenants, login, document uploads, outbox, conversations |
 | `ai-service/` | Python, FastAPI | All AI logic: retrieval, prompting, generation, agents, guardrails |
 | `ingest-worker/` | Python | Consumes document events, then parses, chunks, embeds and indexes |
 | `infra/` | Docker Compose (dev), Helm (Day 14) | Infrastructure as code |
 
-The design keeps responsibilities apart: the gateway knows nothing about AI, and the Python
-services know nothing about authentication. Each service reads all of its configuration from
+The design keeps responsibilities apart: the gateway only handles cross-cutting edge
+concerns, `core-api` owns the business data, and the Python services own the AI work and know
+nothing about authentication. Each service reads all of its configuration from
 environment variables, so the same image runs locally, in CI and in Kubernetes.
 
 ## Prerequisites
 
 - Docker with Compose v2
 - [uv](https://docs.astral.sh/uv/) for the Python services
-- Java 25 (the gateway ships a Maven wrapper)
+- Java 25 (`gateway` and `core-api` ship Maven wrappers)
 - Node 22+ and pnpm
 - [pre-commit](https://pre-commit.com/)
 
@@ -82,7 +88,8 @@ To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
 
 ```
 atlas/
-├── gateway/          Spring Boot gateway
+├── gateway/          Spring Cloud Gateway (edge)
+├── core-api/         Spring Boot business API (modular monolith)
 ├── ai-service/       FastAPI AI service
 ├── ingest-worker/    Python ingestion worker
 ├── web/              Next.js front end
@@ -96,4 +103,4 @@ atlas/
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(ai): …`, `fix(gateway): …`).
 - CI runs only the jobs for the services a change touches.
-- Pre-commit runs Ruff, Spotless and ESLint on staged files.
+- Pre-commit runs Ruff, Spotless (per Java service) and ESLint on staged files.

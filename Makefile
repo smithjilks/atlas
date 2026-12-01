@@ -7,12 +7,12 @@ SHELL         := /bin/bash
 COMPOSE     := docker compose
 PY_SERVICES := ai-service ingest-worker
 # Services are generated on different days; targets skip ones that don't exist yet.
-HAS_GATEWAY := $(wildcard gateway/pom.xml)
-HAS_WEB     := $(wildcard web/package.json)
+JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core-api/pom.xml))
+HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up down clean ps logs test lint fmt \
         test-python lint-python fmt-python \
-        test-gateway lint-gateway fmt-gateway \
+        test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
 help: ## List available commands
@@ -44,11 +44,11 @@ logs: ## Follow logs; one service with `make logs s=kafka`
 
 ## ---------- Quality gates (all services) ----------
 
-test: test-python test-gateway test-web ## Run every service's tests
+test: test-python test-java test-web ## Run every service's tests
 
-lint: lint-python lint-gateway lint-web ## Run every linter and format check
+lint: lint-python lint-java lint-web ## Run every linter and format check
 
-fmt: fmt-python fmt-gateway fmt-web ## Auto-format every service
+fmt: fmt-python fmt-java fmt-web ## Auto-format every service
 
 ## ---------- Python services ----------
 
@@ -63,28 +63,22 @@ fmt-python: ## Format the Python services
 	@for svc in $(PY_SERVICES); do echo "==> $$svc"; \
 		uv run --directory $$svc ruff check --fix . && uv run --directory $$svc ruff format .; done
 
-## ---------- Gateway (Spring Boot) ----------
+## ---------- Java services (gateway, core-api) ----------
 
-test-gateway: ## Test the gateway
-ifneq ($(HAS_GATEWAY),)
-	cd gateway && ./mvnw -B verify
-else
-	@echo "==> gateway not generated yet, skipping"
-endif
+test-java: ## Test the Java services
+	@$(call for_java,./mvnw -B verify)
 
-lint-gateway: ## Format-check the gateway (Spotless)
-ifneq ($(HAS_GATEWAY),)
-	cd gateway && ./mvnw -B spotless:check
-else
-	@echo "==> gateway not generated yet, skipping"
-endif
+lint-java: ## Format-check the Java services (Spotless)
+	@$(call for_java,./mvnw -B spotless:check)
 
-fmt-gateway: ## Format the gateway (Spotless)
-ifneq ($(HAS_GATEWAY),)
-	cd gateway && ./mvnw -B spotless:apply
-else
-	@echo "==> gateway not generated yet, skipping"
-endif
+fmt-java: ## Format the Java services (Spotless)
+	@$(call for_java,./mvnw -B spotless:apply)
+
+# Runs a command in each generated Java service, or says there are none yet.
+define for_java
+	if [ -z "$(JAVA_SERVICES)" ]; then echo "==> no Java services generated yet, skipping"; fi; \
+	for svc in $(JAVA_SERVICES); do echo "==> $$svc"; (cd $$svc && $(1)); done
+endef
 
 ## ---------- Web (Next.js) ----------
 
