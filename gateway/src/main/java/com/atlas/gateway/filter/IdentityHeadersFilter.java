@@ -1,11 +1,12 @@
 package com.atlas.gateway.filter;
 
-import java.util.Optional;
+import java.util.function.Consumer;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ import reactor.core.publisher.Mono;
  * only come from a verified token. Services that can verify the token themselves (core) still do.
  */
 @Component
+@NullMarked
 class IdentityHeadersFilter implements GlobalFilter, Ordered {
 
     static final String USER_HEADER = "X-User-Id";
@@ -26,25 +28,35 @@ class IdentityHeadersFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        var anonymous = withoutIdentityHeaders(exchange);
         return ReactiveSecurityContextHolder.getContext()
-                .map(SecurityContext::getAuthentication)
-                .filter(JwtAuthenticationToken.class::isInstance)
-                .map(authentication -> Optional.of(((JwtAuthenticationToken) authentication).getToken()))
-                .defaultIfEmpty(Optional.empty())
-                .flatMap(token -> chain.filter(withIdentityHeaders(exchange, token)));
+                .flatMap(context -> Mono.justOrEmpty(context.getAuthentication()))
+                .ofType(JwtAuthenticationToken.class)
+                .map(authentication -> withIdentityHeaders(anonymous, authentication.getToken()))
+                .defaultIfEmpty(anonymous)
+                .flatMap(chain::filter);
     }
 
-    private static ServerWebExchange withIdentityHeaders(ServerWebExchange exchange, Optional<Jwt> token) {
-        var request = exchange.getRequest().mutate().headers(headers -> {
+    private static ServerWebExchange withoutIdentityHeaders(ServerWebExchange exchange) {
+        return mutateHeaders(exchange, headers -> {
             headers.remove(USER_HEADER);
             headers.remove(TENANT_HEADER);
-            token.ifPresent(jwt -> {
-                headers.set(USER_HEADER, jwt.getSubject());
-                Optional.ofNullable(jwt.getClaimAsString(TENANT_CLAIM))
-                        .ifPresent(tenant -> headers.set(TENANT_HEADER, tenant));
-            });
         });
-        return exchange.mutate().request(request.build()).build();
+    }
+
+    private static ServerWebExchange withIdentityHeaders(ServerWebExchange exchange, Jwt token) {
+        return mutateHeaders(exchange, headers -> {
+            headers.set(USER_HEADER, token.getSubject());
+            var tenant = token.getClaimAsString(TENANT_CLAIM);
+            if (tenant != null) {
+                headers.set(TENANT_HEADER, tenant);
+            }
+        });
+    }
+
+    private static ServerWebExchange mutateHeaders(ServerWebExchange exchange, Consumer<HttpHeaders> change) {
+        var request = exchange.getRequest().mutate().headers(change).build();
+        return exchange.mutate().request(request).build();
     }
 
     @Override
