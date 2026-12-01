@@ -3,7 +3,13 @@ import { NextResponse, type NextRequest } from "next/server"
 import { SESSION_COOKIE } from "@/lib/auth/session-cookie-name"
 
 /** Pages anyone can open. Everything else needs a session cookie. */
-const PUBLIC_PATHS = ["/sign-in", "/sign-up", "/invite", "/design-system"]
+const PUBLIC_PATHS = [
+  "/sign-in",
+  "/sign-up",
+  "/invite",
+  "/session/end",
+  "/design-system",
+]
 /** Pages that make no sense once signed in. */
 const SIGNED_OUT_ONLY = ["/sign-in", "/sign-up"]
 
