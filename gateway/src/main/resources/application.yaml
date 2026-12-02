@@ -21,12 +21,15 @@ spring:
         webflux:
           routes:
             # lb:// resolves the service through discovery (Consul) and load-balances across instances.
-            # Questions go to the AI service; everything else under /api to core.
+            # Questions go to the AI service; everything else under /api to core. Streamed answers
+            # (/api/query/stream, server-sent events) pass through as they arrive: the gateway is
+            # reactive, so a long answer holds no thread, and a client that disconnects closes the
+            # request to the instance, which stops the model.
             - id: ai-service
               uri: lb://ai-service
               order: -1
               predicates:
-                - Path=/api/query
+                - Path=/api/query,/api/query/**
               filters:
                 # Per user, a sustained rate with room for a short burst; over it, 429.
                 - name: RequestRateLimiter
