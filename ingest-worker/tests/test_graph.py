@@ -1,11 +1,13 @@
 """The graph in a real Neo4j: what a document writes, and what replacing it leaves behind."""
 
 import uuid
+from typing import ClassVar
 
 import pytest
 from neo4j import GraphDatabase
 
 from atlas_ingest.chunking import Chunk
+from atlas_ingest.entities import EntityResolver
 from atlas_ingest.extraction import Entity, Extraction, Relation
 from atlas_ingest.graph import GraphChunk, GraphIndexing, Neo4jGraphStore
 from atlas_ingest.index import IndexedDocument, chunk_id
@@ -34,8 +36,8 @@ def document(tenant: uuid.UUID, filename: str = "contractor-guide.pdf") -> Index
     return IndexedDocument(tenant, uuid.uuid4(), "a" * 64, filename)
 
 
-def write(driver, doc: IndexedDocument, *extractions: Extraction) -> list[GraphChunk]:
-    indexing = GraphIndexing(None, None, Neo4jGraphStore(driver))
+def write(driver, doc: IndexedDocument, *extractions: Extraction, resolver=None):
+    indexing = GraphIndexing(None, None, Neo4jGraphStore(driver), resolver)
     chunks = [GraphChunk(uuid.uuid4(), e) for e in extractions]
     indexing.write(doc, chunks)
     return chunks
@@ -162,3 +164,33 @@ def test_no_model_or_a_refused_one_means_no_graph() -> None:
     assert GraphIndexing(Models(None), Factory(), Store()).index(doc, [chunk(0, "x")]) == 0
     refused = GraphIndexing(Models(access), Factory(error=ModelUnusableError("bad key")), Store())
     assert refused.index(doc, [chunk(0, "x")]) == 0
+
+
+class Embedder:
+    VECTORS: ClassVar[dict[str, list[float]]] = {
+        "HR portal": [1.0, 0.0],
+        "human resources portal": [0.96, 0.28],
+        "expenses tool": [0.0, 1.0],
+    }
+
+    def embed_documents(self, texts):
+        return [self.VECTORS[t] for t in texts]
+
+
+def test_a_paraphrase_in_a_later_document_joins_the_entity_by_embedding(driver) -> None:
+    tenant = uuid.uuid4()
+    store = Neo4jGraphStore(driver)
+    resolver = EntityResolver(Embedder(), store)
+    portal = Extraction((Entity("HR portal", "SYSTEM"), Entity("expenses tool", "SYSTEM")))
+    paraphrase = Extraction((Entity("human resources portal", "SYSTEM"),))
+
+    write(driver, document(tenant), portal, resolver=resolver)
+    write(driver, document(tenant, "handbook.pdf"), paraphrase, resolver=resolver)
+
+    rows = query(
+        driver,
+        """MATCH (e:Entity {tenant_id: $t})-[:MENTIONED_IN]->(c:Chunk)
+           RETURN e.key AS key, count(c) AS chunks ORDER BY key""",
+        t=str(tenant),
+    )
+    assert rows == [{"key": "expenses tool", "chunks": 1}, {"key": "hr portal", "chunks": 2}]

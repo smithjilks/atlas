@@ -9,7 +9,8 @@ from qdrant_client import QdrantClient
 from atlas_ingest.config import Settings, get_settings
 from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
-from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
+from atlas_ingest.embeddings import Bm25Encoder, Embedder, SentenceTransformerEmbedder
+from atlas_ingest.entities import EntityResolver
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.graph import GraphIndexing, Neo4jGraphStore
 from atlas_ingest.handler import UploadHandler
@@ -51,12 +52,12 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
         settings.chunk_max_tokens,
         settings.chunk_overlap,
         settings.parent_max_tokens,
-        build_graph(settings),
+        build_graph(settings, embedder),
     )
     return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing)
 
 
-def build_graph(settings: Settings) -> GraphIndexing | None:
+def build_graph(settings: Settings, embedder: Embedder) -> GraphIndexing | None:
     if not settings.neo4j_url:
         logger.info("No Neo4j configured; documents get no knowledge graph")
         return None
@@ -73,6 +74,7 @@ def build_graph(settings: Settings) -> GraphIndexing | None:
             settings.allowed_ollama_hosts,
         ),
         store,
+        EntityResolver(embedder, store, settings.entity_similarity),
         concurrency=settings.extraction_concurrency,
     )
 

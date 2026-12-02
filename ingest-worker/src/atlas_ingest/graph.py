@@ -18,6 +18,7 @@ from typing import Protocol
 from neo4j import Driver
 
 from atlas_ingest.chunking import Chunk
+from atlas_ingest.entities import EntityResolver, Resolution, normalise
 from atlas_ingest.extraction import EntityExtractor, Extraction, LlmEntityExtractor
 from atlas_ingest.index import IndexedDocument, chunk_id
 from atlas_ingest.models import ModelUnusableError, TenantModels, TextModelFactory
@@ -31,26 +32,9 @@ class GraphChunk:
     extraction: Extraction
 
 
-class EntityKeys(Protocol):
-    def keys(self, tenant_id: uuid.UUID, chunks: Sequence[GraphChunk]) -> dict[str, str]:
-        """Each entity name in the chunks, mapped to the key of the entity it is."""
-        ...
-
-
-class NameKeys:
-    """An entity is its name, ignoring case."""
-
-    def keys(self, tenant_id: uuid.UUID, chunks: Sequence[GraphChunk]) -> dict[str, str]:
-        return {
-            entity.name: entity.name.lower()
-            for chunk in chunks
-            for entity in chunk.extraction.entities
-        }
-
-
 class GraphStore(Protocol):
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[GraphChunk], keys: dict[str, str]
+        self, document: IndexedDocument, chunks: Sequence[GraphChunk], resolution: Resolution
     ) -> None: ...
 
 
@@ -58,6 +42,7 @@ _SCHEMA = (
     "CREATE CONSTRAINT entity_uid IF NOT EXISTS FOR (e:Entity) REQUIRE e.uid IS UNIQUE",
     "CREATE CONSTRAINT chunk_id IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE",
     "CREATE INDEX entity_tenant_key IF NOT EXISTS FOR (e:Entity) ON (e.tenant_id, e.key)",
+    "CREATE INDEX entity_tenant_type IF NOT EXISTS FOR (e:Entity) ON (e.tenant_id, e.type)",
     "CREATE INDEX chunk_document IF NOT EXISTS FOR (c:Chunk) ON (c.tenant_id, c.document_id)",
 )
 
@@ -77,7 +62,7 @@ WITH c, chunk
 UNWIND chunk.entities AS entity
 MERGE (e:Entity {uid: $tenant + ':' + entity.key})
   ON CREATE SET e.tenant_id = $tenant, e.key = entity.key, e.name = entity.name,
-                e.type = entity.type
+                e.type = entity.type, e.embedding = $vectors[entity.key]
 MERGE (e)-[:MENTIONED_IN]->(c)
 """
 
@@ -87,6 +72,18 @@ MATCH (a:Entity {uid: $tenant + ':' + relation.source})
 MATCH (b:Entity {uid: $tenant + ':' + relation.target})
 CREATE (a)-[:RELATED {type: relation.type, tenant_id: $tenant, document_id: $document,
                       chunk_id: relation.chunk}]->(b)
+"""
+
+_EXISTING = """
+MATCH (e:Entity {tenant_id: $tenant}) WHERE e.key IN $keys RETURN e.key AS key
+"""
+
+_CLOSEST = """
+MATCH (e:Entity {tenant_id: $tenant, type: $type})
+WHERE e.embedding IS NOT NULL
+WITH e, vector.similarity.cosine(e.embedding, $vector) AS similarity
+WHERE similarity >= $min
+RETURN e.key AS key ORDER BY similarity DESC LIMIT 1
 """
 
 # Entities no chunk mentions any more, after a document changed.
@@ -109,9 +106,27 @@ class Neo4jGraphStore:
         for statement in _SCHEMA:
             self._driver.execute_query(statement, database_=self._database)
 
+    def existing(self, tenant_id: uuid.UUID, keys) -> set[str]:
+        records, _, _ = self._driver.execute_query(
+            _EXISTING, tenant=str(tenant_id), keys=list(keys), database_=self._database
+        )
+        return {r["key"] for r in records}
+
+    def closest(self, tenant_id: uuid.UUID, type: str, vector, min_similarity: float):
+        records, _, _ = self._driver.execute_query(
+            _CLOSEST,
+            tenant=str(tenant_id),
+            type=type,
+            vector=[float(x) for x in vector],
+            min=min_similarity,
+            database_=self._database,
+        )
+        return records[0]["key"] if records else None
+
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[GraphChunk], keys: dict[str, str]
+        self, document: IndexedDocument, chunks: Sequence[GraphChunk], resolution: Resolution
     ) -> None:
+        keys = resolution.keys
         params = {
             "tenant": str(document.tenant_id),
             "document": str(document.document_id),
@@ -126,6 +141,7 @@ class Neo4jGraphStore:
                 }
                 for chunk in chunks
             ],
+            "vectors": {k: [float(x) for x in v] for k, v in resolution.vectors.items()},
             "relations": [
                 {
                     "source": keys[r.source],
@@ -160,13 +176,13 @@ class GraphIndexing:
         models: TenantModels,
         factory: TextModelFactory,
         store: GraphStore,
-        keys: EntityKeys | None = None,
+        resolver: EntityResolver | None = None,
         concurrency: int = 4,
     ) -> None:
         self._models = models
         self._factory = factory
         self._store = store
-        self._keys = keys or NameKeys()
+        self._resolver = resolver
         self._concurrency = concurrency
 
     def index(self, document: IndexedDocument, chunks: Sequence[Chunk]) -> int:
@@ -195,8 +211,12 @@ class GraphIndexing:
         ]
 
     def write(self, document: IndexedDocument, chunks: Sequence[GraphChunk]) -> int:
-        keys = self._keys.keys(document.tenant_id, chunks)
-        self._store.replace(document, chunks, keys)
+        entities = [(e.name, e.type) for c in chunks for e in c.extraction.entities]
+        if self._resolver is not None:
+            resolution = self._resolver.resolve(document.tenant_id, entities)
+        else:
+            resolution = Resolution({n: normalise(n) or n.lower() for n, _ in entities}, {})
+        self._store.replace(document, chunks, resolution)
         named = sum(1 for c in chunks if c.extraction.entities)
         logger.info(
             "Graph for document %s: %d of %d chunks name entities",
