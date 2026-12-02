@@ -125,3 +125,56 @@ $0.96:
 
 The 3-point margin hasn't been checked against run-to-run noise yet: the same sample scored twice
 may move by a point or two, since both the answers and the judging come from a model.
+
+## Hybrid search and re-ranking: before and after
+
+Retrieval on its own, all 234 golden questions (`make eval-retrieval`, free). Quote recall counts
+the passage holding the reference quote; "top 1" and "top 3" count it there.
+
+| Retrieval | MRR | Quote, top 1 | Quote, top 3 | Quote, top 6 | Words to the model | p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Dense only (baseline) | 96.0 | 85.7 | 95.5 | 99.6 | 272 | 25 ms |
+| Hybrid (dense + BM25, RRF) | 97.3 | 88.8 | 98.2 | 99.1 | | 28 ms |
+| Hybrid, re-rank top 50 | 97.4 | 89.7 | 98.2 | 99.6 | | 616 ms |
+| Hybrid, re-rank top 20 | 97.4 | 89.7 | 98.2 | 99.6 | | 334 ms |
+| ... re-ranker in batches of 4 | 97.4 | 89.7 | 98.2 | 99.6 | | 241 ms |
+| ... with section expansion (the default) | 97.4 | **91.5** | **98.7** | 99.6 | 280 | 227 ms |
+
+What the numbers decided:
+
+- **Re-rank 20 candidates, not 50.** 50 ranks no better on this set and takes twice as long.
+- **No relevance floor.** Any re-ranker score that empties unanswerable questions also drops
+  answerable ones (a floor of 0.01 empties 5 of 11 unanswerable and 5 of 223 answerable), so the
+  answering model says "I don't know" instead, as it did for every unanswerable question.
+- **Batches of 4.** The same ranking, 28% faster here; on 20 mixed-length candidates up to 500
+  tokens (4 threads), 476 ms rather than 790 ms in one padded batch.
+- **Expand sections.** The quote reaches the top passage more often for 3% more words; only 8 of
+  the corpus's 158 sections span several chunks, so longer documents should gain more.
+
+The golden set is easy for retrieval: dense search alone already finds the quote for 99.6% of
+answerable questions, so recall can't improve much. The gains are in ranking.
+
+The 30-question sample, answered and judged by Claude Haiku ($0.97), against the baseline:
+
+| Metric | Baseline | Hybrid + re-rank + sections | Change |
+|---|---:|---:|---:|
+| Faithfulness (gate) | 93.2 | 89.3 | -3.9 |
+| Answer relevance | 87.7 | 87.1 | -0.6 |
+| Context precision | 88.3 | 94.4 | +6.1 |
+| Context recall | 100.0 | 97.9 | -2.1 |
+| Correct (judge) | 95.8 | 100.0 | +4.2 |
+| Says it doesn't know | 100.0 | 100.0 | 0 |
+| Retrieval MRR | 97.9 | 100.0 | +2.1 |
+
+**The gate fails this change** (faithfulness fell 3.9 points, past the 3-point margin), and
+context recall fell too. Read question by question, both drops come from judging, not retrieval:
+
+- The five answers that lost faithfulness state the same facts with the same citations as before;
+  the judge marked hedges such as "the excerpts don't say how that rule relates" as unsupported.
+- Context recall fell on one question (on-call allowance for two weeks): the right section now
+  ranks first at 0.98 relevance and the answer is right (250 euros), but the judge scored the
+  computed total as missing from the passages, which it had accepted in the baseline.
+
+On 30 questions, one answer moving from 1.0 to 0.5 shifts faithfulness by about 2 points, so the
+3-point margin sits within the judge's noise. Measuring that noise (the baseline scored twice more)
+and widening the margin or the sample to match is the next step for the gate.

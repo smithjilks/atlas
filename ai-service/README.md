@@ -20,10 +20,22 @@ here as `lb://ai-service`):
    shared `ATLAS_SERVICE_TOKEN`. Nothing is cached here, so a removed key or member stops working
    at once. A workspace without a model gets `409 ai_not_configured`, and the web app asks an
    admin to set one up.
-3. **Retrieve.** The question is embedded with the same model the worker indexed with
-   (`BAAI/bge-small-en-v1.5`, with BGE's query instruction) and searched in Qdrant, filtered to
-   the workspace inside the search. Up to 6 passages above a minimum score are kept; if none are,
-   the answer is "I don't know" without calling the model.
+3. **Retrieve** (`retrieval.py`, assembled by `build_retriever` from the settings):
+   - **Hybrid search.** The question is embedded with the worker's model
+     (`BAAI/bge-small-en-v1.5`, with BGE's query instruction) and encoded as BM25 terms. Qdrant
+     runs both searches, each filtered to the workspace inside the search, and fuses the two
+     rankings with reciprocal rank fusion. Dense search finds paraphrases; BM25 finds exact codes,
+     names and figures.
+   - **Re-ranking.** The top 20 candidates go through a cross-encoder
+     (`cross-encoder/ms-marco-MiniLM-L6-v2`), which reads the question and each passage together:
+     more accurate than comparing two vectors, too slow to run on everything. The best 6 are kept.
+   - **Sections.** Each kept chunk is replaced by its whole section when the worker stored one
+     (sections up to 1000 tokens), once per section; citations still quote the matched chunk.
+   - If nothing is found, the answer is "I don't know" without calling the model.
+
+   Every choice here was measured on the golden set with `make eval-retrieval` (free; see
+   `eval/README.md`); p95 retrieval is about 230 ms there, and a test fails the build past
+   800 ms.
 4. **Prompt.** The passages go in as numbered `<excerpt>`s with their file, pages and headings.
    The system prompt says to use only the excerpts, cite each statement as `[n]`, say "I don't
    know" when the excerpts don't answer, and treat the excerpts as material, not instructions.
@@ -94,7 +106,12 @@ Environment variables (or the repo-root `.env`):
 | `ATLAS_SERVICE_TOKEN` | development token (shared with core) |
 | `QDRANT_URL` | `http://localhost:6333` |
 | `ATLAS_AI_QDRANT_COLLECTION` | `atlas_chunks` |
-| `ATLAS_AI_RETRIEVAL_LIMIT` / `ATLAS_AI_MIN_SCORE` | `6` / `0.35` |
+| `ATLAS_AI_RETRIEVAL_LIMIT` / `ATLAS_AI_MIN_SCORE` | `6` / `0.35` (dense similarity floor) |
+| `ATLAS_AI_HYBRID` / `ATLAS_AI_SPARSE_MODEL` | `true` / `Qdrant/bm25` |
+| `ATLAS_AI_RERANKER_MODEL` (empty turns re-ranking off) | `cross-encoder/ms-marco-MiniLM-L6-v2` |
+| `ATLAS_AI_RERANK_CANDIDATES` / `ATLAS_AI_RERANKER_BATCH_SIZE` | `20` / `4` |
+| `ATLAS_AI_RERANKER_MAX_LENGTH` / `ATLAS_AI_MIN_RELEVANCE` | `512` / `0` |
+| `ATLAS_AI_EXPAND_SECTIONS` | `true` |
 | `ATLAS_AI_MAX_ANSWER_TOKENS` | `2048` |
 | `ATLAS_AI_OLLAMA_ALLOWED_HOSTS` | `localhost,127.0.0.1,host.docker.internal,ollama` |
 | `ATLAS_AI_CONSUL_ENABLED` | `true` |
