@@ -1,7 +1,7 @@
 """Calling a workspace's chosen model. Anthropic through its own SDK; OpenAI, DeepSeek and Ollama
 through the OpenAI-compatible chat API each of them serves, at their own base URLs."""
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -30,6 +30,13 @@ class Completion:
     output_tokens: int | None = None
 
 
+@dataclass(frozen=True)
+class TextDelta:
+    """A piece of the answer as the model streams it."""
+
+    text: str
+
+
 class Failure(StrEnum):
     """Why the model couldn't answer, in terms an admin can act on."""
 
@@ -50,6 +57,13 @@ class ModelError(Exception):
 class ChatModel(Protocol):
     def complete(self, system: str, messages: Sequence[Message]) -> Completion: ...
 
+    def stream(
+        self, system: str, messages: Sequence[Message]
+    ) -> AsyncIterator[TextDelta | Completion]:
+        """Yields the answer as it is generated, then the whole Completion last. Closing the
+        iterator early (the asker pressed stop) closes the request to the provider."""
+        ...
+
 
 class AnthropicChatModel:
     def __init__(
@@ -60,9 +74,14 @@ class AnthropicChatModel:
         timeout: float,
         base_url: str | None = None,
     ) -> None:
-        self._client = anthropic.Anthropic(
-            api_key=api_key, base_url=base_url, timeout=timeout, max_retries=2
-        )
+        self._client_options = {
+            "api_key": api_key,
+            "base_url": base_url,
+            "timeout": timeout,
+            "max_retries": 2,
+        }
+        self._client = anthropic.Anthropic(**self._client_options)
+        self._async: anthropic.AsyncAnthropic | None = None
         self._model = model
         self._max_tokens = max_tokens
 
@@ -70,36 +89,66 @@ class AnthropicChatModel:
         try:
             # No thinking parameter: current models think adaptively by default, and older models
             # a workspace may pick reject the newer settings.
-            response = self._client.messages.create(
-                model=self._model,
-                max_tokens=self._max_tokens,
-                system=system,
-                messages=[{"role": m.role, "content": m.content} for m in messages],
-            )
-        except anthropic.AuthenticationError as error:
-            raise ModelError(
-                Failure.BAD_KEY, "Anthropic rejected the workspace's API key"
-            ) from error
-        except anthropic.PermissionDeniedError as error:
-            raise ModelError(Failure.BAD_KEY, "The API key can't use this model") from error
-        except anthropic.NotFoundError as error:
-            raise ModelError(
-                Failure.UNKNOWN_MODEL, f"Anthropic has no model {self._model!r}"
-            ) from error
-        except anthropic.RateLimitError as error:
-            raise ModelError(Failure.RATE_LIMITED, "Anthropic is rate limiting this key") from error
-        except (anthropic.APIConnectionError, anthropic.APITimeoutError) as error:
-            raise ModelError(Failure.UNREACHABLE, "Couldn't reach Anthropic") from error
-        except anthropic.APIStatusError as error:
-            raise ModelError(
-                Failure.FAILED, f"Anthropic returned an error ({error.status_code})"
-            ) from error
+            response = self._client.messages.create(**self._request(system, messages))
+        except anthropic.APIError as error:
+            raise _anthropic_failure(error, self._model) from error
         if response.stop_reason == "refusal":
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
         text = "".join(block.text for block in response.content if block.type == "text")
         return Completion(
             text, response.model, response.usage.input_tokens, response.usage.output_tokens
         )
+
+    async def stream(
+        self, system: str, messages: Sequence[Message]
+    ) -> AsyncIterator[TextDelta | Completion]:
+        parts: list[str] = []
+        try:
+            async with self._async_client().messages.stream(
+                **self._request(system, messages)
+            ) as stream:
+                async for text in stream.text_stream:
+                    parts.append(text)
+                    yield TextDelta(text)
+                final = await stream.get_final_message()
+        except anthropic.APIError as error:
+            raise _anthropic_failure(error, self._model) from error
+        if final.stop_reason == "refusal":
+            raise ModelError(Failure.REFUSED, "The model declined to answer this question")
+        yield Completion(
+            "".join(parts), final.model, final.usage.input_tokens, final.usage.output_tokens
+        )
+
+    def _request(self, system: str, messages: Sequence[Message]) -> dict:
+        return {
+            "model": self._model,
+            "max_tokens": self._max_tokens,
+            "system": system,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+        }
+
+    def _async_client(self) -> anthropic.AsyncAnthropic:
+        if self._async is None:
+            self._async = anthropic.AsyncAnthropic(**self._client_options)
+        return self._async
+
+
+def _anthropic_failure(error: anthropic.APIError, model: str) -> ModelError:
+    match error:
+        case anthropic.AuthenticationError():
+            return ModelError(Failure.BAD_KEY, "Anthropic rejected the workspace's API key")
+        case anthropic.PermissionDeniedError():
+            return ModelError(Failure.BAD_KEY, "The API key can't use this model")
+        case anthropic.NotFoundError():
+            return ModelError(Failure.UNKNOWN_MODEL, f"Anthropic has no model {model!r}")
+        case anthropic.RateLimitError():
+            return ModelError(Failure.RATE_LIMITED, "Anthropic is rate limiting this key")
+        case anthropic.APIConnectionError():
+            return ModelError(Failure.UNREACHABLE, "Couldn't reach Anthropic")
+        case anthropic.APIStatusError():
+            return ModelError(Failure.FAILED, f"Anthropic returned an error ({error.status_code})")
+        case _:
+            return ModelError(Failure.FAILED, "Anthropic's response couldn't be read")
 
 
 class OpenAICompatibleChatModel:
@@ -114,9 +163,14 @@ class OpenAICompatibleChatModel:
         newer_token_limit: bool = False,
     ) -> None:
         self._name = name
-        self._client = openai.OpenAI(
-            api_key=api_key, base_url=base_url, timeout=timeout, max_retries=2
-        )
+        self._client_options = {
+            "api_key": api_key,
+            "base_url": base_url,
+            "timeout": timeout,
+            "max_retries": 2,
+        }
+        self._client = openai.OpenAI(**self._client_options)
+        self._async: openai.AsyncOpenAI | None = None
         self._model = model
         # OpenAI's current models take max_completion_tokens; DeepSeek and Ollama take max_tokens.
         self._limit = (
@@ -127,34 +181,9 @@ class OpenAICompatibleChatModel:
 
     def complete(self, system: str, messages: Sequence[Message]) -> Completion:
         try:
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": system},
-                    *({"role": m.role, "content": m.content} for m in messages),
-                ],
-                **self._limit,
-            )
-        except openai.AuthenticationError as error:
-            raise ModelError(
-                Failure.BAD_KEY, f"{self._name} rejected the workspace's API key"
-            ) from error
-        except openai.PermissionDeniedError as error:
-            raise ModelError(Failure.BAD_KEY, "The API key can't use this model") from error
-        except openai.NotFoundError as error:
-            raise ModelError(
-                Failure.UNKNOWN_MODEL, f"{self._name} has no model {self._model!r}"
-            ) from error
-        except openai.RateLimitError as error:
-            raise ModelError(
-                Failure.RATE_LIMITED, f"{self._name} is rate limiting this key"
-            ) from error
-        except (openai.APIConnectionError, openai.APITimeoutError) as error:
-            raise ModelError(Failure.UNREACHABLE, f"Couldn't reach {self._name}") from error
-        except openai.APIStatusError as error:
-            raise ModelError(
-                Failure.FAILED, f"{self._name} returned an error ({error.status_code})"
-            ) from error
+            response = self._client.chat.completions.create(**self._request(system, messages))
+        except openai.APIError as error:
+            raise self._failure(error) from error
         choice = response.choices[0] if response.choices else None
         if choice is None or choice.finish_reason == "content_filter":
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
@@ -165,6 +194,72 @@ class OpenAICompatibleChatModel:
             usage.prompt_tokens if usage else None,
             usage.completion_tokens if usage else None,
         )
+
+    async def stream(
+        self, system: str, messages: Sequence[Message]
+    ) -> AsyncIterator[TextDelta | Completion]:
+        parts: list[str] = []
+        model, finish, usage = self._model, None, None
+        try:
+            stream = await self._async_client().chat.completions.create(
+                **self._request(system, messages),
+                stream=True,
+                stream_options={"include_usage": True},
+            )
+            async with stream:
+                async for chunk in stream:
+                    model = chunk.model or model
+                    usage = chunk.usage or usage
+                    if not chunk.choices:
+                        continue
+                    choice = chunk.choices[0]
+                    finish = choice.finish_reason or finish
+                    if choice.delta and choice.delta.content:
+                        parts.append(choice.delta.content)
+                        yield TextDelta(choice.delta.content)
+        except openai.APIError as error:
+            raise self._failure(error) from error
+        if finish == "content_filter":
+            raise ModelError(Failure.REFUSED, "The model declined to answer this question")
+        yield Completion(
+            "".join(parts),
+            model,
+            usage.prompt_tokens if usage else None,
+            usage.completion_tokens if usage else None,
+        )
+
+    def _request(self, system: str, messages: Sequence[Message]) -> dict:
+        return {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": system},
+                *({"role": m.role, "content": m.content} for m in messages),
+            ],
+            **self._limit,
+        }
+
+    def _async_client(self) -> openai.AsyncOpenAI:
+        if self._async is None:
+            self._async = openai.AsyncOpenAI(**self._client_options)
+        return self._async
+
+    def _failure(self, error: openai.APIError) -> ModelError:
+        name = self._name
+        match error:
+            case openai.AuthenticationError():
+                return ModelError(Failure.BAD_KEY, f"{name} rejected the workspace's API key")
+            case openai.PermissionDeniedError():
+                return ModelError(Failure.BAD_KEY, "The API key can't use this model")
+            case openai.NotFoundError():
+                return ModelError(Failure.UNKNOWN_MODEL, f"{name} has no model {self._model!r}")
+            case openai.RateLimitError():
+                return ModelError(Failure.RATE_LIMITED, f"{name} is rate limiting this key")
+            case openai.APIConnectionError():
+                return ModelError(Failure.UNREACHABLE, f"Couldn't reach {name}")
+            case openai.APIStatusError():
+                return ModelError(Failure.FAILED, f"{name} returned an error ({error.status_code})")
+            case _:
+                return ModelError(Failure.FAILED, f"{name}'s response couldn't be read")
 
 
 class ModelFactory:
