@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from atlas_ai.retrieval import CrossEncoderReranker, Passage, RerankingRetriever
+from atlas_ai.retrieval import CrossEncoderReranker, Passage, RerankingRetriever, SectionExpansion
 
 TENANT = uuid.uuid4()
 
@@ -72,3 +72,20 @@ def test_the_cross_encoder_puts_the_answer_first(reranker: CrossEncoderReranker)
     assert all(0 <= s <= 1 for s in scores)
     assert max(range(3), key=scores.__getitem__) == 1
     assert scores[2] < 0.01
+
+
+def test_expansion_hands_over_each_section_once_in_rank_order() -> None:
+    def chunk(text, section, whole):
+        return Passage("d", "f.pdf", (), (1,), section, text, 0.5, whole)
+
+    inner = Candidates(
+        chunk("rule part two", "s1", "rule part one. rule part two"),
+        chunk("other", "s2", None),
+        chunk("rule part one", "s1", "rule part one. rule part two"),
+    )
+
+    passages = SectionExpansion(inner).retrieve(TENANT, "q")
+
+    assert [p.text for p in passages] == ["rule part one. rule part two", "other"]
+    assert passages[0].matched_text == "rule part two"
+    assert passages[1].matched_text is None

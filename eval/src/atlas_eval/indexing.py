@@ -44,8 +44,14 @@ class _Sections:
         pass
 
 
+# Sections up to this many tokens travel whole with their chunks (the worker's default).
+PARENT_MAX_TOKENS = 1000
+
+
 def corpus_key(sources: Sequence[corpus.Source], max_tokens: int, overlap: float) -> str:
-    digest = hashlib.sha256(f"{DEFAULT_MODEL}|{SPARSE_MODEL}|{max_tokens}|{overlap}".encode())
+    digest = hashlib.sha256(
+        f"{DEFAULT_MODEL}|{SPARSE_MODEL}|{max_tokens}|{overlap}|{PARENT_MAX_TOKENS}".encode()
+    )
     for source in sources:
         digest.update(source.filename.encode())
         digest.update(corpus.render(source))
@@ -72,7 +78,14 @@ def build(
     chunk_index = QdrantChunkIndex(client, COLLECTION, embedder.dimension)
     chunk_index.ensure_collection()
     indexing = DocumentIndexing(
-        embedder.tokenizer(), embedder, Bm25Encoder(), _Sections(), chunk_index, max_tokens, overlap
+        embedder.tokenizer(),
+        embedder,
+        Bm25Encoder(),
+        _Sections(),
+        chunk_index,
+        max_tokens,
+        overlap,
+        PARENT_MAX_TOKENS,
     )
     parser = DoclingParser()
     for source in sources:

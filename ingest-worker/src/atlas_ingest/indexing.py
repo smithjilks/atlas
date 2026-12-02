@@ -25,6 +25,7 @@ class DocumentIndexing:
         index: ChunkIndex,
         max_tokens: int = 500,
         overlap: float = 0.15,
+        parent_max_tokens: int = 1000,
     ) -> None:
         self._tokenizer = tokenizer
         self._embedder = embedder
@@ -33,6 +34,7 @@ class DocumentIndexing:
         self._index = index
         self._max_tokens = max_tokens
         self._overlap = overlap
+        self._parent_max_tokens = parent_max_tokens
 
     def index(self, event: DocumentUploaded, parsed: ParsedDocument) -> int:
         """Indexes the document and returns how many chunks it has."""
@@ -49,8 +51,15 @@ class DocumentIndexing:
                 strict=True,
             )
         ]
+        # A short enough section travels with each of its chunks, so answering can read the whole
+        # section around a chunk it found without another lookup.
+        parents = {
+            section.index: section.text
+            for section in chunked.sections
+            if self._tokenizer.count(section.text) <= self._parent_max_tokens
+        }
         self._sections.replace(document, chunked.sections)
-        self._index.replace(document, chunked.chunks, vectors)
+        self._index.replace(document, chunked.chunks, vectors, parents)
         logger.info(
             "Indexed document %s: %d sections, %d chunks",
             event.document_id,

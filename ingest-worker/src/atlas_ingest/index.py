@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
@@ -66,7 +66,11 @@ class ChunkVectors:
 
 class ChunkIndex(Protocol):
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[ChunkVectors]
+        self,
+        document: IndexedDocument,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[ChunkVectors],
+        parents: Mapping[int, str] | None = None,
     ) -> None: ...
 
 
@@ -112,10 +116,17 @@ class QdrantChunkIndex:
         )
 
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[ChunkVectors]
+        self,
+        document: IndexedDocument,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[ChunkVectors],
+        parents: Mapping[int, str] | None = None,
     ) -> None:
         """Writes this version's chunks, then removes any other version's, so the document is
-        searchable throughout."""
+        searchable throughout. ``parents`` maps a section's index to its whole text, for the
+        sections short enough to hand to a model in place of one of their chunks; each of
+        their chunks carries it as ``section_text``."""
+        parents = parents or {}
         if len(chunks) != len(vectors):
             raise ValueError("one vector per chunk")
         points = [
@@ -127,7 +138,7 @@ class QdrantChunkIndex:
                         indices=vector.sparse.indices, values=vector.sparse.values
                     ),
                 },
-                payload=self._payload(document, chunk),
+                payload=self._payload(document, chunk, parents.get(chunk.section_index)),
             )
             for chunk, vector in zip(chunks, vectors, strict=True)
         ]
@@ -175,8 +186,8 @@ class QdrantChunkIndex:
         return self._client.count(self._collection, count_filter=condition, exact=True).count
 
     @staticmethod
-    def _payload(document: IndexedDocument, chunk: Chunk) -> dict[str, Any]:
-        return {
+    def _payload(document: IndexedDocument, chunk: Chunk, parent: str | None) -> dict[str, Any]:
+        payload = {
             "tenant_id": str(document.tenant_id),
             "document_id": str(document.document_id),
             "content_hash": document.content_hash,
@@ -191,6 +202,9 @@ class QdrantChunkIndex:
             "pages": list(chunk.pages),
             "text": chunk.text,
         }
+        if parent is not None:
+            payload["section_text"] = parent
+        return payload
 
 
 def _match(key: str, value: str) -> models.FieldCondition:

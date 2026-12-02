@@ -127,3 +127,19 @@ def test_a_collection_without_sparse_vectors_is_refused(qdrant_url: str) -> None
     )
     with pytest.raises(OutdatedCollectionError, match="before hybrid search"):
         QdrantChunkIndex(client, name, DIMENSION).ensure_collection()
+
+
+def test_chunks_of_short_sections_carry_the_section(index: QdrantChunkIndex) -> None:
+    doc = document()
+    two = [
+        Chunk(0, 0, "text", "first half", ("Policy",), (1,), 2),
+        Chunk(1, 0, "text", "second half", ("Policy",), (1,), 2),
+        Chunk(2, 1, "text", "a long section's chunk", ("Other",), (2,), 4),
+    ]
+    index.replace(doc, two, vectors([1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]), {0: "whole"})
+
+    points, _ = index._client.scroll(index._collection, with_payload=True, limit=10)
+    by_text = {p.payload["text"]: p.payload for p in points}
+    assert by_text["first half"]["section_text"] == "whole"
+    assert by_text["second half"]["section_text"] == "whole"
+    assert "section_text" not in by_text["a long section's chunk"]

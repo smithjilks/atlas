@@ -58,3 +58,21 @@ def test_long_snippets_are_shortened() -> None:
 
     assert len(citation.snippet) <= 240
     assert citation.snippet.endswith("…")
+
+
+def test_an_expanded_passage_cites_the_chunk_that_matched() -> None:
+    expanded = Passage(
+        "d",
+        "f.pdf",
+        (),
+        (),
+        "s",
+        "Intro. " * 100 + "Staff get 25 days.",
+        1.0,
+        None,
+        "Staff get 25 days.",
+    )
+
+    (citation,) = cite("Twenty-five days [1].", [expanded]).citations
+
+    assert citation.snippet == "Staff get 25 days."

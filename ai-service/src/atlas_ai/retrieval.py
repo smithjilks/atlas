@@ -35,6 +35,10 @@ class Passage:
     section_id: str | None
     text: str
     score: float
+    # The whole section around the chunk, when it's short enough to have been stored with it.
+    section_text: str | None = None
+    # After expansion, the chunk that was matched (text is then the whole section).
+    matched_text: str | None = None
 
 
 class Retriever(Protocol):
@@ -153,6 +157,7 @@ def _passage(score: float, payload: dict) -> Passage:
         section_id=payload.get("section_id"),
         text=str(payload.get("text", "")),
         score=float(score),
+        section_text=payload.get("section_text"),
     )
 
 
@@ -211,6 +216,29 @@ class RerankingRetriever:
         ]
 
 
+class SectionExpansion:
+    """Hands the model each found chunk's whole section, when it's short enough to have been
+    stored with the chunk: a chunk can cut a list or a rule off from the sentence that qualifies
+    it. Chunks are matched and ranked as they are (small, precise); only what the model reads
+    grows. A section appears once, at its best-ranked chunk's place."""
+
+    def __init__(self, inner: Retriever) -> None:
+        self._inner = inner
+
+    def retrieve(self, tenant_id: UUID, question: str) -> list[Passage]:
+        expanded: list[Passage] = []
+        seen: set[str] = set()
+        for passage in self._inner.retrieve(tenant_id, question):
+            if passage.section_text is None or passage.section_id is None:
+                expanded.append(passage)
+            elif passage.section_id not in seen:
+                seen.add(passage.section_id)
+                expanded.append(
+                    replace(passage, text=passage.section_text, matched_text=passage.text)
+                )
+        return expanded
+
+
 def _with_headings(passage: Passage) -> str:
     """The passage as it was embedded: its heading path, then its text."""
     if not passage.heading_path:
@@ -220,7 +248,8 @@ def _with_headings(passage: Passage) -> str:
 
 def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
     """The retrieval pipeline the settings describe, over ``client``'s collection: a dense or
-    hybrid search, then (with a reranker model) re-ranking of its candidates."""
+    hybrid search, then (with a reranker model) re-ranking of its candidates, then (optionally)
+    each chunk's whole section in its place."""
     reranking = bool(settings.reranker_model)
     search = QdrantRetriever(
         client,
@@ -230,13 +259,14 @@ def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
         settings.min_score,
         sparse=SparseQueryEncoder(settings.sparse_model) if settings.hybrid else None,
     )
-    if not reranking:
-        return search
-    return RerankingRetriever(
-        search,
-        CrossEncoderReranker(
-            settings.reranker_model, settings.reranker_max_length, settings.reranker_batch_size
-        ),
-        settings.retrieval_limit,
-        settings.min_relevance,
-    )
+    retriever: Retriever = search
+    if reranking:
+        retriever = RerankingRetriever(
+            search,
+            CrossEncoderReranker(
+                settings.reranker_model, settings.reranker_max_length, settings.reranker_batch_size
+            ),
+            settings.retrieval_limit,
+            settings.min_relevance,
+        )
+    return SectionExpansion(retriever) if settings.expand_sections else retriever

@@ -72,7 +72,8 @@ def _numbers(group: str) -> list[int]:
 
 
 def _citation(number: int, passage: Passage) -> Citation:
-    words = " ".join(passage.text.split())
+    # The snippet shows the chunk that was matched, even when the model read its whole section.
+    words = " ".join((passage.matched_text or passage.text).split())
     snippet = (
         words if len(words) <= _SNIPPET_LENGTH else words[: _SNIPPET_LENGTH - 1].rstrip() + "…"
     )

@@ -33,6 +33,8 @@ class Outcome:
     quote_found: bool
     # Rank of the first passage holding the quote (1-based), or None.
     quote_rank: int | None
+    # Words handed to the model: what each question's context costs.
+    context_words: int
     milliseconds: float
 
 
@@ -77,6 +79,7 @@ def _outcome(pair: Pair, passages: Sequence[Passage], milliseconds: float) -> Ou
         reciprocal_rank=1 / rank if rank else 0.0,
         quote_found=quote_rank is not None,
         quote_rank=quote_rank,
+        context_words=sum(len(p.text.split()) for p in passages),
         milliseconds=milliseconds,
     )
 
@@ -93,6 +96,9 @@ def summarise(outcomes: Sequence[Outcome]) -> dict[str, float | None]:
         "quote_at_3": _percent(o.quote_rank is not None and o.quote_rank <= 3 for o in answerable),
         "empty_when_unanswerable": _percent(not o.filenames for o in unanswerable),
         "empty_when_answerable": _percent(not o.filenames for o in answerable),
+        "context_words": round(statistics.mean(o.context_words for o in outcomes))
+        if outcomes
+        else None,
         "p50_ms": round(statistics.median(times), 1) if times else None,
         "p95_ms": round(percentile(times, 95), 1) if times else None,
     }
