@@ -137,8 +137,10 @@ def answer_all(pairs: Sequence[Pair], config: RunConfig, meter: UsageMeter) -> l
             answer = answering.answer(caller, pair.question)
             result.answer, result.citations = answer.text, len(answer.citations)
         except Exception as error:  # a failed question is reported, not fatal
-            logger.warning("%s failed: %s", pair.id, error)
-            result.error = f"{type(error).__name__}: {error}"
+            # The service's errors are written for members; the provider's own message says why.
+            cause = f" ({error.__cause__})" if error.__cause__ else ""
+            logger.warning("%s failed: %s%s", pair.id, error, cause)
+            result.error = f"{type(error).__name__}: {error}{cause}"
         passages = retriever.passages.get(pair.question, [])
         result.retrieved = [p.filename for p in passages]
         result._contexts = [p.text for p in passages]  # type: ignore[attr-defined]
