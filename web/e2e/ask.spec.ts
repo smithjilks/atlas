@@ -41,12 +41,13 @@ test.describe("ask", () => {
     })
     await expect(firstChip).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(code).first()).toBeVisible()
+    // The conversation gets an address once the answer is saved, so a refresh reopens it. Wait
+    // for it before opening a source: the page re-renders at that moment and would close it.
+    await expect(page).toHaveURL(/\/ask\?c=[0-9a-f-]{36}$/)
     await firstChip.click()
     await expect(page.getByRole("dialog").getByText(code)).toBeVisible()
     await page.keyboard.press("Escape")
 
-    // The conversation gets an address, so a refresh reopens it.
-    await expect(page).toHaveURL(/\/ask\?c=[0-9a-f-]{36}$/)
     await ask(page, "How often does it change?")
     await expect(
       page.getByRole("button", { name: "Source 1: door-codes.pdf" })
