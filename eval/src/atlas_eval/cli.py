@@ -121,7 +121,12 @@ def _run(args) -> int:
         print("The golden set is empty: review candidates first.", file=sys.stderr)
         return 2
     pairs = pairs[: args.limit] if args.limit else pairs
-    config = RunConfig(key, args.answer_model, args.judge_model, concurrency=args.concurrency)
+    config = RunConfig(
+        key,
+        answer_model=args.answer_model,
+        judge_model=args.judge_model,
+        concurrency=args.concurrency,
+    )
     result = report.summarise(run(pairs, config))
     name = args.name or f"{dt.datetime.now(dt.UTC):%Y%m%d-%H%M%S}-{_commit()}"
     json_path, md_path = report.write(result, name)

@@ -4,6 +4,8 @@ import threading
 from collections import defaultdict
 from dataclasses import dataclass
 
+import anthropic
+
 # US dollars per million tokens (input, output). Unknown models are counted but not priced.
 PRICES: dict[str, tuple[float, float]] = {
     "claude-haiku-5-5": (1.0, 5.0),
@@ -47,11 +49,12 @@ class UsageMeter:
         }
 
     def meter_anthropic(self, client):
-        """Wraps an (async or sync) Anthropic client's messages.create to record usage."""
+        """Wraps an (async or sync) Anthropic client's messages.create to record usage. Callers such
+        as RAGAS pick sync or async by the wrapper's own type, so it must match the client's."""
         create = client.messages.create
         meter = self
 
-        if _is_async(create):
+        if isinstance(client, anthropic.AsyncAnthropic):
 
             async def metered(*args, **kwargs):
                 response = await create(*args, **kwargs)
@@ -72,9 +75,3 @@ class UsageMeter:
         usage = getattr(response, "usage", None)
         if usage is not None:
             self.add(response.model, usage.input_tokens, usage.output_tokens)
-
-
-def _is_async(fn) -> bool:
-    import inspect
-
-    return inspect.iscoroutinefunction(fn)
