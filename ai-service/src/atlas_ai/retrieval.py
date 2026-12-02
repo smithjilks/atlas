@@ -145,10 +145,11 @@ class QdrantRetriever:
                 limit=self._limit,
                 with_payload=True,
             )
-        return [_passage(point.score, point.payload or {}) for point in result.points]
+        return [passage(point.score, point.payload or {}) for point in result.points]
 
 
-def _passage(score: float, payload: dict) -> Passage:
+def passage(score: float, payload: dict) -> Passage:
+    """A passage from a chunk's point payload, as the worker wrote it."""
     return Passage(
         document_id=str(payload.get("document_id", "")),
         filename=str(payload.get("filename", "")),

@@ -41,3 +41,22 @@ def consul_url():
         url = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(8500)}"
         _wait_for(f"{url}/v1/status/leader", lambda r: r.status_code == 200 and r.text.strip('"'))
         yield url
+
+
+NEO4J_IMAGE = "neo4j:5.26-community"
+NEO4J_PASSWORD = "atlas-test-password"
+
+
+@pytest.fixture(scope="session")
+def neo4j_url():
+    """Neo4j, the same image as compose's graph profile."""
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+    container = (
+        DockerContainer(NEO4J_IMAGE)
+        .with_exposed_ports(7687)
+        .with_env("NEO4J_AUTH", f"neo4j/{NEO4J_PASSWORD}")
+        .waiting_for(LogMessageWaitStrategy("Started.").with_startup_timeout(120))
+    )
+    with container:
+        yield f"bolt://{container.get_container_host_ip()}:{container.get_exposed_port(7687)}"
