@@ -22,7 +22,10 @@ from atlas_eval import corpus, golden, review
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atlas-eval", description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="validate candidates and the golden set")
+    commands.add_parser("check", help="validate candidates, the golden set and multi-hop questions")
+    commands.add_parser(
+        "graph", help="extract entities from chunks with no saved extraction (needs an API key)"
+    )
     gen = commands.add_parser("generate", help="draft candidates with a model")
     gen.add_argument("--per-section", type=int, default=2)
     gen.add_argument(
@@ -53,6 +56,12 @@ def main(argv: list[str] | None = None) -> int:
         help="override an AI-service retrieval setting, e.g. hybrid=false",
     )
     ret.add_argument("--json", type=Path, help="also write the summary here")
+    ret.add_argument(
+        "--questions",
+        choices=("golden", "multi-hop", "all"),
+        default="golden",
+        help="the main golden set, the multi-hop questions, or both",
+    )
     cmp = commands.add_parser("compare", help="compare a report with a baseline")
     cmp.add_argument("base", type=Path)
     cmp.add_argument("head", type=Path)
@@ -74,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     match args.command:
         case "check":
             return _check()
+        case "graph":
+            return _graph()
         case "generate":
             return _generate(args)
         case "review":
@@ -98,7 +109,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def _check() -> int:
     candidates, accepted = golden.load(golden.CANDIDATES), golden.load(golden.GOLDEN)
-    found = golden.problems(candidates)
+    multi_hop = golden.load(golden.MULTI_HOP)
+    found = golden.problems(candidates) + golden.problems(multi_hop)
     if {p.id for p in accepted} != {p.id for p in golden.accepted(candidates)}:
         found.append("golden.jsonl doesn't match the accepted candidates; run the review again")
     for problem in found:
@@ -106,8 +118,26 @@ def _check() -> int:
     by_status = {
         s: sum(p.status == s for p in candidates) for s in ("accepted", "rejected", "candidate")
     }
-    print(f"{len(candidates)} candidates: {by_status}; {len(corpus.load())} corpus documents")
+    print(
+        f"{len(candidates)} candidates: {by_status}; {len(multi_hop)} multi-hop questions;"
+        f" {len(corpus.load())} corpus documents"
+    )
     return 1 if found else 0
+
+
+def _graph() -> int:
+    from atlas_eval import graph, indexing
+    from atlas_eval.usage import UsageMeter
+
+    meter = UsageMeter()
+    client = indexing.build()
+    try:
+        extracted = graph.extract(client, meter)
+    finally:
+        client.close()
+    print(f"Extracted {extracted} chunks; {meter.summary()}")
+    print(f"Saved in {graph.EXTRACTIONS}; commit it so the graph rebuilds for free.")
+    return 0
 
 
 def _generate(args) -> int:
@@ -158,15 +188,25 @@ def _retrieval(args) -> int:
 
     from atlas_eval import indexing
     from atlas_eval import retrieval as bench
-    from atlas_eval.runner import RETRIEVAL_SETTINGS, retrieval_settings, retriever_for
+    from atlas_eval.runner import (
+        RETRIEVAL_SETTINGS,
+        graph_for,
+        retrieval_settings,
+        retriever_for,
+    )
 
     overrides = dict(_setting(item) for item in args.set)
-    pairs = golden.load(golden.GOLDEN)
+    pairs = {
+        "golden": golden.load(golden.GOLDEN),
+        "multi-hop": golden.load(golden.MULTI_HOP),
+        "all": golden.load(golden.GOLDEN) + golden.load(golden.MULTI_HOP),
+    }[args.questions]
     client = indexing.build()
     try:
-        retriever = retriever_for(client, overrides)
-        retriever.retrieve(indexing.TENANT, "warm-up")  # load the models before timing
-        outcomes = bench.measure(pairs, retriever, indexing.TENANT)
+        with graph_for(client, overrides) as graph:
+            retriever = retriever_for(client, overrides, graph)
+            retriever.retrieve(indexing.TENANT, "warm-up")  # load the models before timing
+            outcomes = bench.measure(pairs, retriever, indexing.TENANT)
     finally:
         client.close()
     settings = retrieval_settings(overrides)

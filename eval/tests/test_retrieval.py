@@ -52,3 +52,34 @@ def test_nearest_rank_percentile() -> None:
     assert retrieval.percentile(values, 95) == 19.0
     assert retrieval.percentile(values, 50) == 10.0
     assert retrieval.percentile([5.0], 95) == 5.0
+
+
+def test_multi_hop_questions_count_each_passage_the_answer_needs() -> None:
+    evidence = (
+        {"source": "guide.html", "quote": "signed by a department head"},
+        {"source": "procurement.pdf", "quote": "up to 50,000 euros"},
+    )
+    pairs = [
+        Pair("m1", "q1", "r", "multi-hop", "guide.html", evidence[0]["quote"], evidence=evidence),
+        Pair("m2", "q2", "r", "multi-hop", "guide.html", evidence[0]["quote"], evidence=evidence),
+    ]
+    both = [
+        passage("guide.html", "A statement of work signed by a department head."),
+        passage("procurement.pdf", "Department head: up to 50,000 euros."),
+    ]
+    retriever = Fixed({"q1": both, "q2": both[:1]})
+
+    outcomes = retrieval.measure(pairs, retriever, uuid.uuid4())
+    summary = retrieval.summarise(outcomes)
+
+    assert [(o.evidence_found, o.evidence_total) for o in outcomes] == [(2, 2), (1, 2)]
+    assert summary["evidence_recall"] == 75.0
+    assert summary["all_evidence"] == 50.0
+    assert retrieval.by_kind(outcomes)["multi-hop"]["all_evidence"] == 50.0
+
+
+def test_single_hop_runs_report_no_evidence_metrics() -> None:
+    pairs = [Pair("a", "qa", "r", "fact", "leave.pdf", "25 days")]
+    outcomes = retrieval.measure(pairs, Fixed({"qa": []}), uuid.uuid4())
+
+    assert "evidence_recall" not in retrieval.summarise(outcomes)
