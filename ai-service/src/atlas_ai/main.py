@@ -219,7 +219,14 @@ def _build_answering(settings: Settings) -> QuestionAnswering:
 
     from atlas_ai.retrieval import build_retriever
 
-    retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url))
+    graph = None
+    if settings.graph and settings.neo4j_url:
+        from neo4j import GraphDatabase
+
+        graph = GraphDatabase.driver(
+            settings.neo4j_url, auth=(settings.neo4j_user, settings.neo4j_password)
+        )
+    retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url), graph)
     return QuestionAnswering(
         CoreModelSettings(settings.core_url, settings.service_token),
         retriever,

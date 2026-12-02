@@ -60,6 +60,20 @@ class Settings(BaseSettings):
     # words in the prompt.
     expand_sections: bool = True
 
+    # The knowledge graph (the ingestion worker builds it). With graph on, questions that name
+    # entities and ask how they relate also get up to graph_candidates passages reached through
+    # the graph, for the re-ranker to choose from. Entities mentioned in more than
+    # graph_max_mentions chunks are hubs ("manager", the company's own name) and aren't followed.
+    # Off by default: on the golden set's 30 multi-hop questions, hybrid search and re-ranking
+    # already return 98.3% of the passages an answer needs, the graph returns the same, and p95
+    # retrieval on them rises from 235 to 402 ms.
+    graph: bool = False
+    neo4j_url: str = Field("", validation_alias=_shared("NEO4J_URL"))
+    neo4j_user: str = Field("neo4j", validation_alias=_shared("NEO4J_USER"))
+    neo4j_password: str = Field("", validation_alias=_shared("NEO4J_PASSWORD"))
+    graph_candidates: int = 10
+    graph_max_mentions: int = 12
+
     # Generation.
     max_answer_tokens: int = 2048
     # Recent messages used to rewrite a follow-up into a standalone question.
