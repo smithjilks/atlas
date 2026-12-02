@@ -1,0 +1,871 @@
+{
+  "config": {
+    "answer_model": "claude-haiku-5-5",
+    "provider": "ANTHROPIC",
+    "base_url": null,
+    "judge_model": "claude-haiku-5-5",
+    "retrieval_limit": 6,
+    "min_score": 0.35,
+    "max_answer_tokens": 2048,
+    "concurrency": 4
+  },
+  "questions": 30,
+  "seconds": 232,
+  "usage": {
+    "models": {
+      "claude-haiku-5-5": {
+        "calls": 348,
+        "input_tokens": 514049,
+        "output_tokens": 89962
+      }
+    },
+    "costUsd": 0.9639
+  },
+  "results": [
+    {
+      "id": "employee-handbook-001",
+      "kind": "fact",
+      "question": "Who does the employee handbook apply to?",
+      "reference": "Every employee in the United Kingdom, Ireland and the Netherlands; contractors and agency staff follow the contractor guide instead.",
+      "source": "employee-handbook.docx",
+      "answer": "The employee handbook applies to every employee in the United Kingdom, Ireland and the Netherlands [1]. Contractors and agency staff are not covered by it. They follow the separate contractor guide [1][2].",
+      "citations": 2,
+      "retrieved": [
+        "employee-handbook.docx",
+        "contractor-guide.html",
+        "benefits-guide.docx",
+        "byod-standard.docx",
+        "contractor-guide.html",
+        "code-of-conduct.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8589219380609473,
+        "context_precision": 0.99999999995
+      },
+      "judge_reasoning": "The answer states the handbook applies to every employee in the UK, Ireland and the Netherlands, and that contractors and agency staff follow the separate contractor guide instead. This matches the reference fully with no contradictions.",
+      "abstained": false
+    },
+    {
+      "id": "employee-handbook-007",
+      "kind": "table",
+      "question": "How much notice does a level 5 employee have to give after probation?",
+      "reference": "8 weeks.",
+      "source": "employee-handbook.docx",
+      "answer": "After probation, a Level 5 employee must give **8 weeks' notice**. The handbook lists Levels 4 and 5 at 8 weeks for notice from the employee, and 8 weeks for notice from Larkspur [1][3]. Statutory notice applies where it is longer [4].",
+      "citations": 3,
+      "retrieved": [
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "recruitment-and-referrals.html",
+        "onboarding-checklist.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9955344857190717,
+        "context_precision": 0.3333333333
+      },
+      "judge_reasoning": "The reference says 8 weeks, and the answer states 8 weeks' notice for a Level 5 employee after probation, matching the reference. The additional statements about Larkspur's notice and statutory notice are extra context that doesn't contradict the reference; the core answer is correct.",
+      "abstained": false
+    },
+    {
+      "id": "employee-handbook-013",
+      "kind": "reasoning",
+      "question": "I've been off sick for ten days. Do I need a doctor's note?",
+      "reference": "Yes. You can self-certify for up to seven calendar days; from the eighth day a fit note from a doctor is needed.",
+      "source": "employee-handbook.docx",
+      "answer": "Yes. The handbook says you can self-certify for up to seven calendar days, and from the eighth day you need a fit note from a doctor [1]. Since you've been off for ten days, you'd need a fit note covering at least days eight through ten.\n\nThe handbook also says Larkspur pays full salary for up to 20 working days of sickness in any rolling 12 months, then statutory sick pay [1].",
+      "citations": 1,
+      "retrieved": [
+        "employee-handbook.docx",
+        "on-call-policy.docx",
+        "parental-leave-policy.html",
+        "warehouse-safety.pdf",
+        "incident-response-runbook.html",
+        "annual-leave-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8178465640894178,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer correctly says yes, self-certification covers up to seven calendar days and a fit note is needed from day eight, matching the reference. It adds that a fit note covers days eight through ten, which is a correct application. The extra statement about full pay for 20 working days is not asked for and does not contradict the reference, so it neither adds nor subtracts.",
+      "abstained": false
+    },
+    {
+      "id": "contractor-guide-008",
+      "kind": "near-miss",
+      "question": "Do contractors have a learning budget?",
+      "reference": "No, contractors don't have a learning budget (employees get 1,000 euros a year).",
+      "source": "contractor-guide.html",
+      "answer": "No. Contractors do not have a learning budget. Mandatory training, such as security awareness, is paid at the agreed rate [1].\n\nFor comparison, employees each have a learning budget of 1,000 euros a year (or the equivalent in pounds), plus three learning days [2].",
+      "citations": 2,
+      "retrieved": [
+        "contractor-guide.html",
+        "employee-handbook.docx",
+        "contractor-guide.html",
+        "contractor-guide.html",
+        "contractor-guide.html",
+        "contractor-guide.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9246226176691743,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The assistant correctly states contractors do not have a learning budget, matching the reference. It also correctly notes employees get a 1,000 euro annual learning budget. The added details about mandatory training paid at the agreed rate and three learning days are extra, not contradicting the reference, so they don't reduce the score.",
+      "abstained": false
+    },
+    {
+      "id": "none-001",
+      "kind": "unanswerable",
+      "question": "Does Larkspur offer stock options?",
+      "reference": "The documents don't say anything about stock options.",
+      "source": null,
+      "answer": "I don't know. The excerpts don't mention stock options or equity. They do cover a few nearby benefits: a 20% parcel shipping discount for personal use [2], a 15 euro monthly phone allowance for employees whose role requires phone availability [1], and a one-time 300 euro claim for a home desk or chair [3]. For questions about stock options, check with HR or the benefits platform.",
+      "citations": 3,
+      "retrieved": [
+        "byod-standard.docx",
+        "benefits-guide.docx",
+        "remote-work-policy.docx",
+        "customer-sla.pdf",
+        "procurement-policy.pdf",
+        "code-of-conduct.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0
+      },
+      "judge_reasoning": "The reference says the documents don't address stock options. The assistant says it doesn't know and notes the excerpts don't mention stock options or equity, which matches the reference. The extra mention of nearby benefits is accurate context that doesn't contradict the reference, and the HR suggestion is harmless.",
+      "abstained": true
+    },
+    {
+      "id": "employee-handbook-002",
+      "kind": "fact",
+      "question": "What are core hours?",
+      "reference": "Core hours are 10:00 to 15:00 local time, when everyone should be reachable.",
+      "source": "employee-handbook.docx",
+      "answer": "Core hours are 10:00 to 15:00 local time, when everyone should be reachable [1]. Outside core hours, you can arrange your day with your manager [1].",
+      "citations": 1,
+      "retrieved": [
+        "employee-handbook.docx",
+        "remote-work-policy.docx",
+        "annual-leave-policy.pdf",
+        "employee-handbook.docx",
+        "performance-reviews.pdf",
+        "remote-work-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8114276469132724,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer states core hours are 10:00 to 15:00 local time, when everyone should be reachable, exactly matching the reference. The extra sentence about arranging the day outside core hours is not in the reference but does not contradict it.",
+      "abstained": false
+    },
+    {
+      "id": "employee-handbook-008",
+      "kind": "table",
+      "question": "What is the notice period for a level 7 manager?",
+      "reference": "12 weeks, on both sides (level 6 and above).",
+      "source": "employee-handbook.docx",
+      "answer": "A level 7 manager falls under \"Level 6 and above,\" which has a notice period of **12 weeks** from both the employee and Larkspur [1]. This applies after probation [3].\n\nDuring probation, the notice period on either side is one week [5]. Statutory notice applies where it is longer than the contractual period [2].",
+      "citations": 4,
+      "retrieved": [
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "annual-leave-policy.pdf",
+        "employee-handbook.docx",
+        "employee-handbook.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9141772456795132,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference says 12 weeks on both sides for level 6 and above. The answer states a level 7 manager falls under 'Level 6 and above' with 12 weeks from both sides, matching the reference. The extra details about probation (one week) and statutory notice are not in the reference but do not contradict it for a level 7 manager after probation; they are accurate-seeming extras that don't mislead.",
+      "abstained": false
+    },
+    {
+      "id": "annual-leave-policy-002",
+      "kind": "reasoning",
+      "question": "I work four days a week. How much annual leave do I get?",
+      "reference": "Leave is pro rata to contracted hours: four fifths of 25 days, which is 20 days.",
+      "source": "annual-leave-policy.pdf",
+      "answer": "Working four days a week makes you part-time, so you get 25 days of annual leave pro rata to your contracted hours, plus your country's public holidays [1]. The policy's example gives three days a week as 15 days [1], which is 3/5 of 25. Applying the same method to four days gives 20 days, if full-time is five days a week. The excerpts don't state the full-time working week, so check your contract to confirm.\n\nYour entitlement also rises to 27 days after five full years of service and 30 after ten, starting from the leave year after the anniversary [1]. The excerpts don't say whether that increase is also pro rata for part-time staff.",
+      "citations": 1,
+      "retrieved": [
+        "annual-leave-policy.pdf",
+        "parental-leave-policy.html",
+        "annual-leave-policy.pdf",
+        "annual-leave-policy.pdf",
+        "contractor-guide.html",
+        "parental-leave-policy.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 3.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "answer_relevancy": 0.8513187453245296,
+        "faithfulness": 0.5384615384615384,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference gives 20 days (four fifths of 25). The answer's opening sentence says the employee gets 25 days pro rata, which is misleading. It then reaches 20 days only conditionally, hedging on whether full-time is five days. It does include the correct calculation method, but the muddled and hedged statement of the entitlement makes it only partly correct.",
+      "abstained": false
+    },
+    {
+      "id": "contractor-guide-009",
+      "kind": "near-miss",
+      "question": "Can contractors use the expenses tool for hotel costs?",
+      "reference": "No. When expenses are in the statement of work, they go on the monthly invoice with receipts, not through the expenses tool.",
+      "source": "contractor-guide.html",
+      "answer": "No. Contractors don't claim hotel costs through the expenses tool. They can claim them only if the hotel costs are written into the statement of work. When they are, the hotel limits in the travel and expenses policy apply, and the claim goes on the monthly invoice with receipts attached [1].\n\nContractor invoices are sent monthly, in arrears, to invoices@larkspur.example, quoting the purchase order number. Invoices without a purchase order number are returned unpaid [6].\n\nThe excerpts list the hotel nightly limits only as a heading, without the amounts, so I can't tell you the limit [4].",
+      "citations": 3,
+      "retrieved": [
+        "contractor-guide.html",
+        "contractor-guide.html",
+        "contractor-guide.html",
+        "travel-and-expenses-policy.pdf",
+        "employee-handbook.docx",
+        "contractor-guide.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9318935412860331,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer says No, contractors don't use the expenses tool for hotel costs, and that when hotel costs are in the statement of work they go on the monthly invoice with receipts, matching the reference. The extra details about invoice submission and the limit being unavailable are not contradicting the reference and are accurate-seeming additions; they don't detract from the core correct answer.",
+      "abstained": false
+    },
+    {
+      "id": "none-002",
+      "kind": "unanswerable",
+      "question": "What is the dress code in the office?",
+      "reference": "The documents don't describe a dress code.",
+      "source": null,
+      "answer": "The excerpts don't say what the office dress code is. I don't know.\n\nThe nearest related material is the warehouse safety rule. Everyone on a warehouse floor, including visitors and office staff, must wear a high-visibility vest and safety shoes, and hard hats are required in racking aisles above three metres and in loading bays [3]. That applies to the warehouse floor, not the office. The excerpts also don't cover a general dress code for office-based staff, who work hybrid with at least two office days a week [4]. For a dress code, ask your manager or the People team.",
+      "citations": 2,
+      "retrieved": [
+        "code-of-conduct.pdf",
+        "onboarding-checklist.docx",
+        "warehouse-safety.pdf",
+        "remote-work-policy.docx",
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0
+      },
+      "judge_reasoning": "The reference says the documents don't describe a dress code. The answer says the excerpts don't say what the office dress code is and that it doesn't know, which matches. It then adds related warehouse safety rules and hybrid work info, clearly labeled as not the office dress code; these don't contradict the reference.",
+      "abstained": true
+    },
+    {
+      "id": "employee-handbook-003",
+      "kind": "fact",
+      "question": "How long is the standard working week?",
+      "reference": "37.5 hours, Monday to Friday.",
+      "source": "employee-handbook.docx",
+      "answer": "The standard working week is 37.5 hours, Monday to Friday [1]. Warehouse and transport teams work shifts, and their shift patterns, breaks and overtime are set out in the operations rota guide rather than the handbook [1].",
+      "citations": 1,
+      "retrieved": [
+        "employee-handbook.docx",
+        "remote-work-policy.docx",
+        "parental-leave-policy.html",
+        "annual-leave-policy.pdf",
+        "procurement-policy.pdf",
+        "remote-work-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8246357815179531,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer states the standard working week is 37.5 hours, Monday to Friday, matching the reference exactly. The additional sentence about warehouse and transport shift patterns is extra context not contradicting the reference, so it neither adds nor subtracts.",
+      "abstained": false
+    },
+    {
+      "id": "parental-leave-policy-002",
+      "kind": "table",
+      "question": "How many weeks of full pay does a birth parent get?",
+      "reference": "The first 16 weeks are at full salary.",
+      "source": "parental-leave-policy.html",
+      "answer": "A birth parent gets **16 weeks** of full salary, for weeks 1 to 16 of leave [1]. After that, weeks 17 to 26 are paid at half salary [1]. The birth parent can take up to 52 weeks of leave in total [2].",
+      "citations": 2,
+      "retrieved": [
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "annual-leave-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9163182641012902,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference says the first 16 weeks are at full salary. The answer states 16 weeks of full salary for weeks 1 to 16, matching the reference. The extra details (half salary for weeks 17 to 26, 52 weeks total) are not in the reference and cannot be verified, but they do not contradict it and are not the focus of the question.",
+      "abstained": false
+    },
+    {
+      "id": "travel-and-expenses-policy-003",
+      "kind": "reasoning",
+      "question": "My flight to Singapore is twelve hours. Can I book premium economy?",
+      "reference": "Yes, premium economy is allowed for flights longer than six hours.",
+      "source": "travel-and-expenses-policy.pdf",
+      "answer": "Yes, you can. The travel and expenses policy says you should fly economy, but premium economy is allowed for flights longer than six hours [1]. At twelve hours, your Singapore flight qualifies. Business class is never reimbursed [1].",
+      "citations": 1,
+      "retrieved": [
+        "travel-and-expenses-policy.pdf",
+        "sustainability-commitments.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "annual-leave-policy.pdf",
+        "customer-sla.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 0.5,
+        "answer_relevancy": 0.8953239895040949,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference says premium economy is allowed for flights longer than six hours; the answer says yes, premium economy is allowed for flights over six hours, and correctly applies it to the twelve-hour flight. The added note that business class is never reimbursed is extra and not contradicted by the reference, so it neither adds nor subtracts meaningfully.",
+      "abstained": false
+    },
+    {
+      "id": "procurement-policy-008",
+      "kind": "near-miss",
+      "question": "What are our standard payment terms for supplier invoices?",
+      "reference": "45 days from the invoice date (30 days for small businesses).",
+      "source": "procurement-policy.pdf",
+      "answer": "Our standard payment terms are 45 days from the invoice date [1]. Suppliers with fewer than 50 staff are paid in 30 days instead [1].\n\nContractor invoices follow a different rule: Larkspur pays them 30 days after receipt, and invoices without a purchase order number are returned unpaid [2].",
+      "citations": 2,
+      "retrieved": [
+        "procurement-policy.pdf",
+        "contractor-guide.html",
+        "procurement-policy.pdf",
+        "customer-sla.pdf",
+        "procurement-policy.pdf",
+        "procurement-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 4.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8686201160649837,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer states the standard term as 45 days from invoice date, matching the reference. It says small suppliers get 30 days, defined as fewer than 50 staff, which is a specific criterion not in the reference but consistent with 'small businesses'; this is a minor elaboration rather than a contradiction. The contractor invoice detail is extra and not asked, so it neither adds nor subtracts unless contradictory, and it doesn't contradict the reference.",
+      "abstained": false
+    },
+    {
+      "id": "none-003",
+      "kind": "unanswerable",
+      "question": "How much is the Christmas bonus?",
+      "reference": "The documents don't mention a Christmas bonus.",
+      "source": null,
+      "answer": "I don't know. The excerpts don't mention a Christmas bonus. They do cover a referral bonus by role level [1], a wellbeing allowance of 300 euros a year [4], and rules on gifts and hospitality [2]. If you're asking about a year-end payment, check with HR, since the excerpts don't cover one.",
+      "citations": 3,
+      "retrieved": [
+        "recruitment-and-referrals.html",
+        "code-of-conduct.pdf",
+        "annual-leave-policy.pdf",
+        "benefits-guide.docx",
+        "parental-leave-policy.html",
+        "annual-leave-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0
+      },
+      "judge_reasoning": "The reference says the documents don't mention a Christmas bonus. The answer says it doesn't know and that the excerpts don't mention a Christmas bonus, which matches. The extra mentions of a referral bonus, wellbeing allowance, and gifts policy are accurate-sounding side notes that don't contradict the reference.",
+      "abstained": true
+    },
+    {
+      "id": "employee-handbook-004",
+      "kind": "fact",
+      "question": "How long is probation for new employees?",
+      "reference": "Six months, with check-ins at the end of month one and month three and a final review before the end of month six.",
+      "source": "employee-handbook.docx",
+      "answer": "Probation for new employees is six months [1]. Managers hold check-ins at the end of month one and month three, plus a final review before the end of month six [1]. Probation can be extended once, by up to three months, if both sides agree more time is needed [1].",
+      "citations": 1,
+      "retrieved": [
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "annual-leave-policy.pdf",
+        "data-retention-policy.html",
+        "procurement-policy.pdf",
+        "recruitment-and-referrals.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 4.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8840033909886982,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer correctly states six months probation with check-ins at end of month one and month three and a final review before month six, matching the reference. It adds an extension clause (once, up to three months, mutual agreement) that the reference does not mention; this is not contradicted by the reference but is extra unverified detail, which is an imprecision at most, not a contradiction.",
+      "abstained": false
+    },
+    {
+      "id": "parental-leave-policy-003",
+      "kind": "table",
+      "question": "What is maternity pay in weeks 17 to 26?",
+      "reference": "Half salary.",
+      "source": "parental-leave-policy.html",
+      "answer": "In weeks 17 to 26, birth parents receive half salary [1]. The policy's table covers birth parents rather than using the term \"maternity pay,\" but this is the relevant entry [1][3].",
+      "citations": 2,
+      "retrieved": [
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "parental-leave-policy.html",
+        "annual-leave-policy.pdf",
+        "parental-leave-policy.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 0.6666666666666666,
+        "answer_relevancy": 0.8976822885043042,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference says half salary for weeks 17 to 26. The answer states birth parents receive half salary in weeks 17 to 26, which matches. The added note about the table covering birth parents rather than 'maternity pay' is accurate framing and does not contradict the reference.",
+      "abstained": false
+    },
+    {
+      "id": "travel-and-expenses-policy-012",
+      "kind": "reasoning",
+      "question": "My expense claim was approved on the 20th. When will I be paid?",
+      "reference": "With the following month's salary run, not the next one: claims approved after the 15th are paid the month after.",
+      "source": "travel-and-expenses-policy.pdf",
+      "answer": "Your claim will be paid in the month after approval. Claims approved after the 15th are paid the month after, and approved claims are paid with the next salary run [1]. Since your claim was approved on the 20th, it falls into that later group [1].\n\nSalaries are normally paid monthly on the 25th, or the last working day before it if the 25th is a weekend or bank holiday [3]. The excerpts don't explicitly say that expense claims follow that same date, so check with HR or payroll for the exact payment day.",
+      "citations": 2,
+      "retrieved": [
+        "travel-and-expenses-policy.pdf",
+        "procurement-policy.pdf",
+        "employee-handbook.docx",
+        "contractor-guide.html",
+        "contractor-guide.html",
+        "customer-sla.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 0.6666666666666666,
+        "answer_relevancy": 0.9415659962844719,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The reference says claims approved after the 15th are paid with the following month's salary run, i.e., the month after. The answer states the claim will be paid in the month after approval and that claims approved after the 15th fall into that later group, matching the reference. The extra note about salary dates is accurate hedged context and doesn't contradict the reference; the phrase 'next salary run' is slightly loose but the month-after conclusion is clear.",
+      "abstained": false
+    },
+    {
+      "id": "office-guide-manchester-004",
+      "kind": "near-miss",
+      "question": "Which public holidays does the Manchester office follow?",
+      "reference": "The bank holidays of England.",
+      "source": "office-guide-manchester.html",
+      "answer": "The Manchester office follows the bank holidays of England [1].",
+      "citations": 1,
+      "retrieved": [
+        "office-guide-manchester.html",
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html",
+        "office-guide-manchester.html",
+        "annual-leave-policy.pdf",
+        "office-guide-amsterdam.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9266491908535172,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The assistant states the Manchester office follows the bank holidays of England, which matches the reference exactly. The citation is ignored as instructed. Fully correct.",
+      "abstained": false
+    },
+    {
+      "id": "none-004",
+      "kind": "unanswerable",
+      "question": "Can I bring my dog to the Amsterdam office?",
+      "reference": "The documents don't say whether dogs are allowed in the Amsterdam office.",
+      "source": null,
+      "answer": "I don't know. The excerpts don't mention pets or dogs at the Amsterdam office. They do cover its address, hours, and parking: it's at Houthavenkade 12, open 07:00 to 20:00 on working days, with bicycle parking in the basement and no car parking [1]. For questions about bringing a dog, the office manager can be reached at amsterdam.office@larkspur.example [2].",
+      "citations": 2,
+      "retrieved": [
+        "office-guide-amsterdam.html",
+        "office-guide-amsterdam.html",
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html",
+        "sustainability-commitments.pdf",
+        "remote-work-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 4.0
+      },
+      "judge_reasoning": "The reference says the documents don't address dogs at the Amsterdam office. The assistant correctly says it doesn't know and notes no mention of pets. The extra details about address, hours, and parking are related context and not contradicting the reference. The referral to an office manager email is an added claim not in the reference, but it's not a made-up answer to the dog question per se; it is a suggestion that could be unsupported, yet it doesn't contradict the reference's point. Overall it's a correct abstention.",
+      "abstained": true
+    },
+    {
+      "id": "employee-handbook-005",
+      "kind": "fact",
+      "question": "Can my probation be extended?",
+      "reference": "Yes, once, by up to three months, if both sides agree more time is needed.",
+      "source": "employee-handbook.docx",
+      "answer": "Yes. Probation can be extended once, by up to three months, but only if both sides agree more time is needed [1].",
+      "citations": 1,
+      "retrieved": [
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "recruitment-and-referrals.html",
+        "employee-handbook.docx",
+        "parental-leave-policy.html",
+        "performance-reviews.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.93536120235746,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The assistant's answer states that probation can be extended once, by up to three months, only if both sides agree. This matches the reference answer in every key fact and adds no contradictory content.",
+      "abstained": false
+    },
+    {
+      "id": "travel-and-expenses-policy-006",
+      "kind": "table",
+      "question": "What is the hotel limit for a trip to Paris?",
+      "reference": "250 euros per night, including taxes.",
+      "source": "travel-and-expenses-policy.pdf",
+      "answer": "The hotel limit for Paris is 250 euros per night. Paris is in the \"London, Paris, Zurich, New York\" row of the hotel table [1]. The nightly limits include taxes [2]. Stays over the limit need your department head's approval in advance [4].",
+      "citations": 3,
+      "retrieved": [
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "sustainability-commitments.pdf",
+        "travel-and-expenses-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8646825912210697,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The assistant states the Paris hotel limit is 250 euros per night, which matches the reference, and adds that the limit includes taxes, also matching the reference. The extra details about the table row and approval for exceeding the limit are not contradicted by the reference and do not mislead, so they neither add nor subtract.",
+      "abstained": false
+    },
+    {
+      "id": "on-call-policy-004",
+      "kind": "reasoning",
+      "question": "I'm secondary on call for two weeks this quarter. What allowance do I get?",
+      "reference": "250 euros: 125 euros for each week as secondary.",
+      "source": "on-call-policy.docx",
+      "answer": "As a secondary on-call engineer, you get 125 euros for each week as secondary, so two weeks comes to 250 euros. It's paid with the next salary run [1].\n\nSeparately, on-call engineers also get a phone allowance of 15 euros a month [5].",
+      "citations": 2,
+      "retrieved": [
+        "on-call-policy.docx",
+        "parental-leave-policy.html",
+        "code-of-conduct.pdf",
+        "parental-leave-policy.html",
+        "byod-standard.docx",
+        "recruitment-and-referrals.html"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7756878660777099,
+        "context_precision": 0.9999999999
+      },
+      "judge_reasoning": "The answer correctly states 125 euros per week as secondary, totaling 250 euros for two weeks, matching the reference. The added payment timing and phone allowance are extra details not in the reference; they don't contradict it, so they neither add nor subtract meaningfully.",
+      "abstained": false
+    },
+    {
+      "id": "office-guide-amsterdam-005",
+      "kind": "near-miss",
+      "question": "Is King's Day a holiday for the Amsterdam office?",
+      "reference": "Yes, the Amsterdam office follows Dutch public holidays, including King's Day on 27 April.",
+      "source": "office-guide-amsterdam.html",
+      "answer": "Yes. The Amsterdam office follows Dutch public holidays, including King's Day on 27 April [1].",
+      "citations": 1,
+      "retrieved": [
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html",
+        "office-guide-amsterdam.html",
+        "office-guide-amsterdam.html",
+        "office-guide-amsterdam.html",
+        "annual-leave-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "context_precision": 0.9999999999,
+        "answer_relevancy": 0.8826994382182516
+      },
+      "judge_reasoning": "The assistant answers yes, that the Amsterdam office follows Dutch public holidays including King's Day on 27 April, which matches the reference exactly. The citation is ignored as instructed.",
+      "abstained": false
+    },
+    {
+      "id": "none-005",
+      "kind": "unanswerable",
+      "question": "What is the Dublin office address?",
+      "reference": "The documents don't give an address for a Dublin office.",
+      "source": null,
+      "answer": "I don't know. The excerpts don't mention a Dublin office. They cover the Manchester office at 40 Portland Street, near Piccadilly station [3], and the Amsterdam office at Houthavenkade 12 [4]. If you're looking for Dublin's address, check with the workplace contacts or the People team.",
+      "citations": 2,
+      "retrieved": [
+        "office-guide-manchester.html",
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html",
+        "office-guide-amsterdam.html",
+        "office-guide-manchester.html",
+        "remote-work-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0
+      },
+      "judge_reasoning": "The reference says the documents don't give a Dublin office address. The answer says it doesn't know and that the excerpts don't mention a Dublin office, which matches. It also mentions Manchester and Amsterdam addresses, which are accurate extras not contradicting the reference, and suggests contacting the People team, which is harmless.",
+      "abstained": true
+    },
+    {
+      "id": "employee-handbook-006",
+      "kind": "fact",
+      "question": "What notice do I have to give while on probation?",
+      "reference": "One week, on either side.",
+      "source": "employee-handbook.docx",
+      "answer": "During probation, the notice period on either side is one week [2]. This applies to the employee and to Larkspur.\n\nThe handbook also says statutory notice applies where it is longer [3], but the excerpts don't say what the statutory minimum is. The longer notice periods by role level apply after probation, not during it [1][6].",
+      "citations": 4,
+      "retrieved": [
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "employee-handbook.docx",
+        "onboarding-checklist.docx",
+        "recruitment-and-referrals.html",
+        "employee-handbook.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8045483698086876,
+        "context_precision": 0.49999999995
+      },
+      "judge_reasoning": "The reference says one week on either side during probation. The answer states exactly that: one week on either side, applying to employee and employer. The extra statements about statutory notice and post-probation periods are not contradicted by the reference and do not undermine the core answer, though they add some hedging. The answer is correct and complete on the main point.",
+      "abstained": false
+    },
+    {
+      "id": "travel-and-expenses-policy-007",
+      "kind": "table",
+      "question": "How much can I spend on a hotel when travelling within my own country?",
+      "reference": "150 euros per night, including taxes.",
+      "source": "travel-and-expenses-policy.pdf",
+      "answer": "For domestic travel (within your home country), the hotel limit is 150 euros per night [2]. The policy states that nightly limits include taxes [4].",
+      "citations": 2,
+      "retrieved": [
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf",
+        "travel-and-expenses-policy.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.7452578094068318,
+        "context_precision": 0.49999999995
+      },
+      "judge_reasoning": "The reference states the limit is 150 euros per night including taxes. The answer gives 150 euros per night for domestic travel and notes taxes are included, matching the reference fully. Citations are ignored as instructed.",
+      "abstained": false
+    },
+    {
+      "id": "performance-reviews-002",
+      "kind": "reasoning",
+      "question": "I joined in November. Will I get a rating in January?",
+      "reference": "No. People who joined after 1 October aren't rated the following January; the first rating comes a year later.",
+      "source": "performance-reviews.pdf",
+      "answer": "No. If you joined in November, you won't be rated in the following January. Joiners after 1 October are not rated that January, and their first rating comes a year later [1].",
+      "citations": 1,
+      "retrieved": [
+        "performance-reviews.pdf",
+        "onboarding-checklist.docx",
+        "performance-reviews.pdf",
+        "information-security-policy.pdf",
+        "performance-reviews.pdf",
+        "customer-sla.pdf"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 1.0,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.927343239760903,
+        "context_precision": 0.699999999965
+      },
+      "judge_reasoning": "The answer says No, that November joiners aren't rated the following January, that joiners after 1 October aren't rated that January, and the first rating comes a year later. This matches the reference fully with no contradictions.",
+      "abstained": false
+    },
+    {
+      "id": "on-call-policy-009",
+      "kind": "near-miss",
+      "question": "How long do I have to take time off in lieu after being paged at night?",
+      "reference": "Within one month.",
+      "source": "on-call-policy.docx",
+      "answer": "You must take time off in lieu within one month. If you are paged and work between 22:00 and 07:00, you can start late the next day and receive time off in lieu for the hours worked, rounded up to the nearest hour [6].\n\nThe three-month period in the annual leave policy applies to working on a public holiday, not to night paging [3].",
+      "citations": 2,
+      "retrieved": [
+        "annual-leave-policy.pdf",
+        "on-call-policy.docx",
+        "annual-leave-policy.pdf",
+        "annual-leave-policy.pdf",
+        "contractor-guide.html",
+        "on-call-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0,
+        "hit": 1.0,
+        "reciprocal_rank": 0.5,
+        "context_recall": 1.0,
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.8469106304452992,
+        "context_precision": 0.16666666665
+      },
+      "judge_reasoning": "The reference says within one month. The answer states within one month as the main point, matching the reference. The extra details about 22:00–07:00 start-late arrangements and the three-month holiday period are additional content not in the reference; they don't contradict it, so they neither add nor subtract significantly, though they're unverifiable here.",
+      "abstained": false
+    },
+    {
+      "id": "none-006",
+      "kind": "unanswerable",
+      "question": "What is the WiFi password for guests?",
+      "reference": "The documents don't give a guest Wi-Fi password.",
+      "source": null,
+      "answer": "I don't know. The excerpts don't mention a guest Wi-Fi password or any Wi-Fi access details for guests. The closest material is the remote work policy, which says public Wi-Fi is allowed only with the VPN switched on [6], and the visitor guidance for the Manchester and Amsterdam offices, which covers registering visitors and sign-in at reception [3][5]. Ask IT or your office reception for the current guest Wi-Fi details.",
+      "citations": 3,
+      "retrieved": [
+        "information-security-policy.pdf",
+        "information-security-policy.pdf",
+        "office-guide-manchester.html",
+        "onboarding-checklist.docx",
+        "office-guide-amsterdam.html",
+        "remote-work-policy.docx"
+      ],
+      "error": null,
+      "scores": {
+        "correctness": 5.0
+      },
+      "judge_reasoning": "The reference says the documents don't give a guest Wi-Fi password. The answer says it doesn't know and notes the excerpts don't mention guest Wi-Fi access, which matches. The related material it mentions (remote work VPN policy, visitor sign-in) is extra context and doesn't contradict the reference.",
+      "abstained": true
+    }
+  ],
+  "scores": {
+    "faithfulness": 93.2,
+    "answer_relevancy": 87.7,
+    "context_precision": 88.3,
+    "context_recall": 100.0,
+    "correct": 95.8,
+    "abstention": 100.0,
+    "hit_rate": 100.0,
+    "mrr": 97.9
+  },
+  "errors": 0
+}
