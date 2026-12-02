@@ -60,35 +60,58 @@ local, file-backed Qdrant, cached in `.cache/` until the corpus or chunking chan
 | Says it doesn't know | share of unanswerable questions answered with "I don't know" |
 | Retrieval hit rate, MRR | the expected document is among the passages, and how high |
 
-All scores are 0-100. By default Claude Haiku answers (a typical workspace model) and Claude
-Sonnet judges. Every report lists the tokens used and an estimated cost.
+All scores are 0-100. By default Claude Haiku both answers (a typical workspace model) and judges,
+which keeps a 30-question run near $1; pass `--judge-model claude-sonnet-5-5` for a stricter look
+at about three times the cost. Every report lists the tokens used and an estimated cost.
 
 ### The judge and its biases
 
 The rubric judge (`src/atlas_eval/judge.py`) grades each answer against the reference on a 1-5
 scale with a written anchor for each score. LLM judges have known biases, and the design works
-against them: a different model judges than answers (self-preference), the rubric says length
+against them: the rubric says length
 earns nothing (verbosity), answers are graded one at a time against the reference rather than
-side by side (position), and the judge writes its reasoning before the score. Fluent but
-unsupported answers are what faithfulness catches; the judge checks correctness.
+side by side (position), and the judge writes its reasoning before the score. By default the
+same model answers and judges, so self-preference isn't designed out: judging with Sonnet removes
+it, at a price. Fluent but unsupported answers are what faithfulness catches; the judge checks
+correctness.
 
 ## Reports
 
-`make eval` writes `reports/<time>-<commit>.json` (every answer, its passages' files, each score
-and the judge's reasoning) and a Markdown summary with the lowest-scored answers. Reports are
-not committed.
+`make eval` scores a fixed sample of 30 questions spread evenly over the five kinds (the same
+sample CI uses); `make eval-all` scores all of them. Each run writes
+`reports/<time>-<commit>.json` (every answer, its passages' files, each score and the judge's
+reasoning) and a Markdown summary with the lowest-scored answers. Reports are not committed.
 
 ## The CI gate
 
-`.github/workflows/eval.yml` runs only when what's measured changes: the prompt, answering,
-retrieval, citations, follow-ups, the model adapters, the worker's parsing, chunking and
-embedding, the corpus, the golden set or the harness. On `master` it saves the report as the
-baseline; on a PR it compares with the latest baseline, posts the score table as a PR comment,
-and **fails when faithfulness drops more than 3 points**. Other metrics that drop by more than 3
-points are flagged but don't fail. It needs the `ANTHROPIC_API_KEY` repository secret and skips
-without it.
+`.github/workflows/eval.yml` costs money on every run, so it is opt-in. Add the `run-eval` label
+to a PR that changes what's measured (the prompt, answering, retrieval, citations, follow-ups, the
+model adapters, the worker's parsing, chunking and embedding, the corpus, the golden set or the
+harness), and it runs when the label goes on and again on each push while it stays. It can also be
+started by hand from the Actions tab, with any sample size.
+
+It scores the 30-question sample, compares with `eval/baseline.json` **as committed on master**
+(so a PR can't lower its own bar), posts the score table as a PR comment, and **fails when
+faithfulness drops more than 3 points**. Other metrics that drop by more than 3 points are flagged
+but don't fail. When the PR changes the questions or the models, the runs can't be compared and
+nothing is gated; refresh the baseline in that PR with `make eval-baseline`. It needs the
+`ANTHROPIC_API_KEY` repository secret.
 
 ## Baseline
 
-No baseline yet: it is recorded here after the golden set is reviewed and the first run on
-`master`.
+The 30-question sample, answered and judged by Claude Haiku (`eval/baseline.json`), 0 errors,
+$0.96:
+
+| Metric | Score |
+|---|---:|
+| Faithfulness (gate) | 93.2 |
+| Answer relevance | 87.7 |
+| Context precision | 88.3 |
+| Context recall | 100.0 |
+| Correct (judge) | 95.8 |
+| Says it doesn't know | 100.0 |
+| Retrieval hit rate | 100.0 |
+| Retrieval MRR | 97.9 |
+
+The 3-point margin hasn't been checked against run-to-run noise yet: the same sample scored twice
+may move by a point or two, since both the answers and the judging come from a model.
