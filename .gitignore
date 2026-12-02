@@ -39,3 +39,8 @@ next-env.d.ts
 
 # Logs
 *.log
+
+# Evaluation: the cached corpus index and run reports (CI keeps reports as artifacts).
+eval/.cache/
+eval/reports/*
+!eval/reports/.gitkeep

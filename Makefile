@@ -5,13 +5,13 @@ SHELL         := /bin/bash
 .DEFAULT_GOAL := help
 
 COMPOSE     := docker compose
-PY_SERVICES := ai-service ingest-worker
+PY_SERVICES := ai-service ingest-worker eval
 # Services are generated on different days; targets skip ones that don't exist yet.
 JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up down clean cdc-setup connector ps logs seed test lint fmt \
-        test-python lint-python fmt-python \
+        test-python lint-python fmt-python eval eval-review eval-check \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
@@ -71,6 +71,17 @@ lint-python: ## Lint and format-check the Python services
 fmt-python: ## Format the Python services
 	@for svc in $(PY_SERVICES); do echo "==> $$svc"; \
 		uv run --directory $$svc ruff check --fix . && uv run --directory $$svc ruff format .; done
+
+## ---------- Evaluation ----------
+
+eval: ## Answer and score the golden set (needs ANTHROPIC_API_KEY); writes eval/reports/
+	uv run --directory eval atlas-eval run $(if $(n),--limit $(n))
+
+eval-review: ## Accept, edit or reject golden-set candidates
+	uv run --directory eval atlas-eval review
+
+eval-check: ## Validate the golden set against the corpus
+	uv run --directory eval atlas-eval check
 
 ## ---------- Java services (gateway, core) ----------
 
