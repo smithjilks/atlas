@@ -90,6 +90,7 @@ RETRIEVAL_SETTINGS = (
     "reranker_model",
     "rerank_candidates",
     "reranker_max_length",
+    "reranker_batch_size",
     "min_relevance",
 )
 
