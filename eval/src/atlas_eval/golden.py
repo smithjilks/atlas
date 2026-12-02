@@ -20,10 +20,12 @@ from atlas_eval import corpus
 GOLDEN_DIR = Path(__file__).resolve().parents[2] / "golden"
 CANDIDATES = GOLDEN_DIR / "candidates.jsonl"
 GOLDEN = GOLDEN_DIR / "golden.jsonl"
+# Questions that need facts from two places, kept apart so the main set's sample stays the same.
+MULTI_HOP = GOLDEN_DIR / "multi-hop.jsonl"
 
-Kind = Literal["fact", "table", "reasoning", "near-miss", "unanswerable"]
+Kind = Literal["fact", "table", "reasoning", "near-miss", "unanswerable", "multi-hop"]
 Status = Literal["candidate", "accepted", "rejected"]
-KINDS: tuple[Kind, ...] = ("fact", "table", "reasoning", "near-miss", "unanswerable")
+KINDS: tuple[Kind, ...] = ("fact", "table", "reasoning", "near-miss", "unanswerable", "multi-hop")
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,9 @@ class Pair:
     origin: str = "drafted"  # drafted by hand, or "generated:<model>"
     status: Status = "candidate"
     note: str | None = None  # the reviewer's note
+    # Multi-hop questions: every passage the answer needs, as {"source": ..., "quote": ...}. The
+    # first is also the pair's source and quote.
+    evidence: tuple[dict, ...] = ()
 
     @property
     def answerable(self) -> bool:
@@ -46,13 +51,28 @@ class Pair:
 def load(path: Path) -> list[Pair]:
     if not path.exists():
         return []
-    return [Pair(**json.loads(line)) for line in path.read_text().splitlines() if line.strip()]
+    pairs = []
+    for line in path.read_text().splitlines():
+        if line.strip():
+            row = json.loads(line)
+            row["evidence"] = tuple(row.get("evidence") or ())
+            pairs.append(Pair(**row))
+    return pairs
 
 
 def save(path: Path, pairs: Iterable[Pair]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps(asdict(p), ensure_ascii=False) for p in pairs]
+    lines = [json.dumps(_row(p), ensure_ascii=False) for p in pairs]
     path.write_text("".join(f"{line}\n" for line in lines))
+
+
+def _row(pair: Pair) -> dict:
+    row = asdict(pair)
+    if not pair.evidence:
+        del row["evidence"]  # the main set's lines stay as they were
+    else:
+        row["evidence"] = list(pair.evidence)
+    return row
 
 
 def normalise(text: str) -> str:
@@ -88,6 +108,14 @@ def problems(pairs: Sequence[Pair], sources: Sequence[corpus.Source] | None = No
             found.append(f"{where} unknown source {pair.source!r}")
         elif not pair.quote or normalise(pair.quote) not in texts[pair.source]:
             found.append(f"{where} quote not found in {pair.source}")
+        if pair.kind == "multi-hop" and len(pair.evidence) < 2:
+            found.append(f"{where} a multi-hop question needs two pieces of evidence")
+        for n, item in enumerate(pair.evidence, 1):
+            source, quote = item.get("source"), item.get("quote") or ""
+            if source not in texts:
+                found.append(f"{where} evidence {n}: unknown source {source!r}")
+            elif normalise(quote) not in texts[source]:
+                found.append(f"{where} evidence {n}: quote not found in {source}")
     return found
 
 
