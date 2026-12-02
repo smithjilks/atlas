@@ -61,13 +61,23 @@ environment variables, so the same image runs locally, in CI and in Kubernetes.
 
 ```bash
 make env          # creates .env from .env.example
-make up           # starts all infrastructure and waits until it is healthy
+make up           # builds the application images, starts everything and waits until it is healthy
+make seed         # uploads sample documents into two workspaces
 make test         # runs every service's tests
-make seed         # uploads sample documents into two workspaces (with core, gateway and the worker running)
 pre-commit install
 ```
 
-Run `make` to list every command.
+Then open http://localhost:3000. Run `make` to list every command.
+
+`make up` runs the whole system in Docker: the infrastructure below plus core (8081), the gateway
+(8080), the AI service (8000), the ingestion worker and the web app (3000), each built from its
+own `Dockerfile`. The first start downloads the embedding, re-ranking and Docling models into the
+`model-cache` volume, so it takes a few minutes; later starts reuse them, and `make up` rebuilds
+only images whose code changed.
+
+To work on one application with its own reload loop, run `make infra` (the infrastructure only)
+and start the applications on the host as each one's README describes, or stop the container
+you're replacing (`docker compose stop web`) and run that one on the host.
 
 ### Local infrastructure
 
