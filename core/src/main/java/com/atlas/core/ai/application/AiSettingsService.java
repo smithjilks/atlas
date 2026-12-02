@@ -1,0 +1,66 @@
+package com.atlas.core.ai.application;
+
+import com.atlas.core.ai.domain.AiProvider;
+import com.atlas.core.ai.domain.AiSettings;
+import com.atlas.core.ai.domain.AiSettingsRepository;
+import com.atlas.core.shared.Sessions;
+import java.time.Clock;
+import java.util.Optional;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Each workspace brings its own model provider and key; admins set them, everyone asks with them. */
+@Service
+public class AiSettingsService {
+
+    private final AiSettingsRepository settings;
+    private final SecretCipher cipher;
+    private final Clock clock = Clock.systemUTC();
+
+    AiSettingsService(AiSettingsRepository settings, SecretCipher cipher) {
+        this.settings = settings;
+        this.cipher = cipher;
+    }
+
+    /** The workspace's settings, if any; members see them too, so chat can say what answers. */
+    @Transactional(readOnly = true)
+    public Optional<AiSettings> current() {
+        return settings.findForTenant(Sessions.requireTenant());
+    }
+
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public AiSettings configure(AiProvider provider, String model, String baseUrl, String apiKey) {
+        var tenantId = Sessions.requireTenant();
+        var current = settings.findForTenant(tenantId).orElseGet(() -> AiSettings.forTenant(tenantId));
+        current.configure(
+                provider,
+                model,
+                baseUrl,
+                apiKey,
+                plaintext -> cipher.encrypt(tenantId, plaintext),
+                Sessions.require().userId(),
+                clock.instant());
+        return settings.save(current);
+    }
+
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public void clear() {
+        settings.findForTenant(Sessions.requireTenant()).ifPresent(settings::delete);
+    }
+
+    /** The decrypted settings, for the AI service answering a member's question. */
+    @PreAuthorize("hasAuthority('ASK')")
+    @Transactional(readOnly = true)
+    public Optional<ModelAccess> access() {
+        var tenantId = Sessions.requireTenant();
+        return settings.findForTenant(tenantId)
+                .map(s -> new ModelAccess(
+                        s.provider(),
+                        s.model(),
+                        s.baseUrl(),
+                        s.apiKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.apiKeyCiphertext())));
+    }
+}

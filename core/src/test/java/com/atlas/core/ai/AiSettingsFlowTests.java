@@ -1,0 +1,280 @@
+package com.atlas.core.ai;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.atlas.core.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
+import java.io.UnsupportedEncodingException;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * Workspace model settings over HTTP: admins set them, the key never comes back out except to the
+ * AI service holding the service token, and each workspace sees only its own.
+ */
+@Import(TestcontainersConfiguration.class)
+@ActiveProfiles("test")
+@SpringBootTest(properties = "atlas.internal.service-token=" + AiSettingsFlowTests.SERVICE_TOKEN)
+@AutoConfigureMockMvc
+class AiSettingsFlowTests {
+
+    static final String SERVICE_TOKEN = "test-service-token";
+    private static final String PASSWORD = "correct horse battery";
+    private static final String KEY = "sk-ant-api03-secret-value-9f3a";
+
+    @Autowired
+    MockMvcTester mvc;
+
+    @Autowired
+    PostgreSQLContainer postgres;
+
+    @Test
+    void anAdminSetsTheModelAndOnlyTheKeysLastCharactersComeBack() throws Exception {
+        var team = Team.create(this, "Acme");
+
+        var saved = put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-haiku-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        assertThat(saved).hasStatusOk();
+        assertThat(body(saved)).doesNotContain("secret-value");
+        var json = assertThat(saved).bodyJson();
+        json.extractingPath("$.provider").isEqualTo("ANTHROPIC");
+        json.extractingPath("$.model").isEqualTo("claude-haiku-5-5");
+        json.extractingPath("$.hasApiKey").isEqualTo(true);
+        json.extractingPath("$.apiKeyHint").isEqualTo("9f3a");
+        assertThat(body(get("/api/ai-settings", team.admin().token()))).doesNotContain("secret-value");
+        assertThat(storedKeyColumn(team.tenantId())).doesNotContain("secret-value");
+    }
+
+    @Test
+    void changingOnlyTheModelKeepsTheKey() throws Exception {
+        var team = Team.create(this, "Globex");
+        put(team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5-mini", "apiKey": "sk-proj-first-key-1111"}""");
+
+        var changed = put(team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5"}""");
+
+        assertThat(changed).hasStatusOk();
+        assertThat(changed).bodyJson().extractingPath("$.apiKeyHint").isEqualTo("1111");
+        assertThat(access(team.admin().token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.apiKey")
+                .isEqualTo("sk-proj-first-key-1111");
+    }
+
+    @Test
+    void switchingToAnotherProviderNeedsItsOwnKey() throws Exception {
+        var team = Team.create(this, "Initech");
+        put(team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-proj-openai-key"}""");
+
+        var result = put(team.admin().token(), """
+                {"provider": "DEEPSEEK", "model": "deepseek-chat"}""");
+
+        assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(body(result)).contains("Enter an API key for DeepSeek");
+    }
+
+    @Test
+    void ollamaTakesAnAddressAndNoKey() throws Exception {
+        var team = Team.create(this, "Umbrella");
+
+        var saved = put(team.admin().token(), """
+                {"provider": "OLLAMA", "model": "qwen3:8b", "baseUrl": "http://localhost:11434/", "apiKey": "ignored"}""");
+
+        assertThat(saved).hasStatusOk();
+        var json = assertThat(saved).bodyJson();
+        json.extractingPath("$.baseUrl").isEqualTo("http://localhost:11434");
+        json.extractingPath("$.hasApiKey").isEqualTo(false);
+        assertThat(put(team.admin().token(), """
+                        {"provider": "OLLAMA", "model": "qwen3:8b", "baseUrl": "file:///etc/passwd"}""")).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void membersSeeTheSettingsButOnlyAdminsChangeThem() throws Exception {
+        var team = Team.create(this, "Hooli");
+        var member = team.join("MEMBER");
+        var editor = team.join("EDITOR");
+
+        assertThat(get("/api/ai-settings", member.token())).hasStatus(HttpStatus.NO_CONTENT);
+        put(team.admin().token(), """
+                {"provider": "DEEPSEEK", "model": "deepseek-chat", "apiKey": "sk-deepseek-key-2222"}""");
+
+        assertThat(get("/api/ai-settings", member.token()))
+                .bodyJson()
+                .extractingPath("$.model")
+                .isEqualTo("deepseek-chat");
+        assertThat(put(member.token(), """
+                        {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-x"}""")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(put(editor.token(), """
+                        {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-x"}""")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(delete(member.token())).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void theAiServiceGetsTheKeyOnlyWithTheServiceToken() throws Exception {
+        var team = Team.create(this, "Stark");
+        var member = team.join("MEMBER");
+        put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-sonnet-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        var granted = access(member.token(), SERVICE_TOKEN);
+
+        assertThat(granted).hasStatusOk();
+        assertThat(granted.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+        var json = assertThat(granted).bodyJson();
+        json.extractingPath("$.provider").isEqualTo("ANTHROPIC");
+        json.extractingPath("$.model").isEqualTo("claude-sonnet-5-5");
+        json.extractingPath("$.apiKey").isEqualTo(KEY);
+        assertThat(access(member.token(), null)).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(access(member.token(), "wrong")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.get()
+                        .uri("/internal/model-access")
+                        .header("X-Atlas-Service-Token", SERVICE_TOKEN)
+                        .exchange())
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void eachWorkspaceSeesOnlyItsOwnSettings() throws Exception {
+        var acme = Team.create(this, "Acme two");
+        var globex = Team.create(this, "Globex two");
+        put(acme.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-haiku-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        assertThat(get("/api/ai-settings", globex.admin().token())).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(access(globex.admin().token(), SERVICE_TOKEN)).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void clearingTheSettingsRemovesTheKey() throws Exception {
+        var team = Team.create(this, "Wayne");
+        put(team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-proj-to-remove"}""");
+
+        assertThat(delete(team.admin().token())).hasStatus(HttpStatus.NO_CONTENT);
+
+        assertThat(get("/api/ai-settings", team.admin().token())).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(access(team.admin().token(), SERVICE_TOKEN)).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    // --- fixtures -------------------------------------------------------------------------------
+
+    record Person(UUID id, String token) {}
+
+    record Team(AiSettingsFlowTests tests, UUID tenantId, Person admin) {
+
+        static Team create(AiSettingsFlowTests tests, String name) throws Exception {
+            var admin = tests.signUp("admin");
+            var tenant = tests.post("/api/tenants", admin.token(), "{\"name\": \"%s\"}".formatted(name));
+            var tenantId = UUID.fromString(JsonPath.read(body(tenant), "$.id"));
+            return new Team(tests, tenantId, tests.switchTo(admin, tenantId));
+        }
+
+        Person join(String role) throws Exception {
+            var person = tests.signUp(role.toLowerCase());
+            tests.asOwner("insert into memberships (tenant_id, user_id, role) values ('%s', '%s', '%s')"
+                    .formatted(tenantId, person.id(), role));
+            return tests.switchTo(person, tenantId);
+        }
+    }
+
+    private Person signUp(String name) throws Exception {
+        var email = name + "-" + UUID.randomUUID() + "@example.com";
+        var result = mvc.post()
+                .uri("/api/auth/sign-up")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\": \"%s\", \"displayName\": \"%s\", \"password\": \"%s\"}"
+                        .formatted(email, name, PASSWORD))
+                .exchange();
+        return new Person(UUID.fromString(JsonPath.read(body(result), "$.user.id")), accessToken(result));
+    }
+
+    private Person switchTo(Person person, UUID tenantId) throws Exception {
+        var result = post("/api/auth/switch-tenant", person.token(), "{\"tenantId\": \"%s\"}".formatted(tenantId));
+        return new Person(person.id(), accessToken(result));
+    }
+
+    private MvcTestResult get(String uri, String token) {
+        return mvc.get()
+                .uri(uri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .exchange();
+    }
+
+    private MvcTestResult post(String uri, String token, String json) {
+        return mvc.post()
+                .uri(uri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+                .exchange();
+    }
+
+    private MvcTestResult put(String token, String json) {
+        return mvc.put()
+                .uri("/api/ai-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+                .exchange();
+    }
+
+    private MvcTestResult delete(String token) {
+        return mvc.delete()
+                .uri("/api/ai-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .exchange();
+    }
+
+    private MvcTestResult access(String token, String serviceToken) {
+        var request = mvc.get().uri("/internal/model-access").header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        if (serviceToken != null) {
+            request = request.header("X-Atlas-Service-Token", serviceToken);
+        }
+        return request.exchange();
+    }
+
+    private void asOwner(String sql) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var statement = connection.createStatement()) {
+            statement.executeUpdate(sql);
+        }
+    }
+
+    private String storedKeyColumn(UUID tenantId) throws SQLException {
+        try (var connection = DriverManager.getConnection(
+                        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+                var statement = connection.prepareStatement(
+                        "select convert_from(api_key_ciphertext, 'LATIN1') from ai_settings where tenant_id = ?")) {
+            statement.setObject(1, tenantId);
+            try (var rows = statement.executeQuery()) {
+                rows.next();
+                return rows.getString(1);
+            }
+        }
+    }
+
+    private static String accessToken(MvcTestResult result) throws UnsupportedEncodingException {
+        return JsonPath.read(body(result), "$.accessToken");
+    }
+
+    private static String body(MvcTestResult result) throws UnsupportedEncodingException {
+        return result.getResponse().getContentAsString();
+    }
+}

@@ -1,0 +1,51 @@
+# Each workspace's model provider, model and its own API key (encrypted by the application; the
+# hint is the key's last four characters). One row per tenant, behind row-level security.
+databaseChangeLog:
+  - changeSet:
+      id: 010-ai-settings
+      author: atlas
+      changes:
+        - createTable:
+            tableName: ai_settings
+            columns:
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { primaryKey: true, nullable: false, foreignKeyName: ai_settings_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column: { name: provider, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: model, type: text, constraints: { nullable: false } }
+              - column: { name: base_url, type: text }
+              - column: { name: api_key_ciphertext, type: bytea }
+              - column: { name: api_key_hint, type: varchar(8) }
+              - column: { name: updated_by, type: uuid }
+              - column: { name: updated_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: ai_settings_updated_by_fk
+            baseTableName: ai_settings
+            baseColumnNames: updated_by
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - sql:
+            sql: >-
+              alter table ai_settings add constraint ai_settings_provider_valid
+                check (provider in ('ANTHROPIC', 'OPENAI', 'DEEPSEEK', 'OLLAMA'));
+              alter table ai_settings add constraint ai_settings_key_or_base_url
+                check ((provider = 'OLLAMA' and base_url is not null) or (provider <> 'OLLAMA' and api_key_ciphertext is not null));
+      rollback:
+        - dropTable: { tableName: ai_settings }
+
+  - changeSet:
+      id: 010-ai-settings-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table ai_settings enable row level security;
+              create policy ai_settings_in_tenant on ai_settings for all
+                using (tenant_id = app_current_tenant()) with check (tenant_id = app_current_tenant());
+      rollback:
+        - sql:
+            sql: >-
+              drop policy ai_settings_in_tenant on ai_settings;
+              alter table ai_settings disable row level security;

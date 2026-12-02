@@ -79,7 +79,7 @@ class RowLevelSecurityTests {
 
     @Test
     void withoutASessionNothingIsVisible() throws SQLException {
-        for (var table : List.of("tenants", "users", "memberships", "invitations", "documents")) {
+        for (var table : List.of("tenants", "users", "memberships", "invitations", "documents", "ai_settings")) {
             assertThat(query(null, null, "select count(*) from " + table))
                     .as(table)
                     .containsExactly("0");

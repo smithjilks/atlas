@@ -27,3 +27,6 @@ databaseChangeLog:
   - include:
       file: changes/009-document-processing.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/010-ai-settings.yaml
+      relativeToChangelogFile: true
