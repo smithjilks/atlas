@@ -1,0 +1,82 @@
+# Conversations with the AI service: each belongs to one member in one workspace and only that
+# member sees it (row-level security on both tenant and user). Messages keep their order with an
+# identity column, since a question and its answer are saved in the same instant.
+databaseChangeLog:
+  - changeSet:
+      id: 011-conversations
+      author: atlas
+      changes:
+        - createTable:
+            tableName: conversations
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: conversations_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column:
+                  name: user_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: conversations_user_fk, references: users(id), deleteCascade: true }
+              - column: { name: title, type: text, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: updated_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - createIndex:
+            indexName: conversations_recent_idx
+            tableName: conversations
+            columns:
+              - column: { name: tenant_id }
+              - column: { name: user_id }
+              - column: { name: updated_at, descending: true }
+        - createTable:
+            tableName: messages
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: conversation_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: messages_conversation_fk, references: conversations(id), deleteCascade: true }
+              - column: { name: tenant_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: seq, type: bigint, autoIncrement: true, generationType: ALWAYS, constraints: { nullable: false, unique: true } }
+              - column: { name: role, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: content, type: text, constraints: { nullable: false } }
+              - column: { name: citations, type: jsonb }
+              - column: { name: model, type: text }
+              - column: { name: provider, type: varchar(16) }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - createIndex:
+            indexName: messages_conversation_idx
+            tableName: messages
+            columns:
+              - column: { name: conversation_id }
+              - column: { name: seq }
+        - sql:
+            sql: >-
+              alter table messages add constraint messages_role_valid check (role in ('USER', 'ASSISTANT'));
+              alter table messages add constraint messages_citations_array
+                check (citations is null or jsonb_typeof(citations) = 'array');
+      rollback:
+        - dropTable: { tableName: messages }
+        - dropTable: { tableName: conversations }
+
+  - changeSet:
+      id: 011-conversations-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table conversations enable row level security;
+              create policy conversations_own on conversations for all
+                using (tenant_id = app_current_tenant() and user_id = app_current_user())
+                with check (tenant_id = app_current_tenant() and user_id = app_current_user());
+              alter table messages enable row level security;
+              create policy messages_own on messages for all
+                using (tenant_id = app_current_tenant() and conversation_id in (select id from conversations))
+                with check (tenant_id = app_current_tenant() and conversation_id in (select id from conversations));
+      rollback:
+        - sql:
+            sql: >-
+              drop policy messages_own on messages;
+              alter table messages disable row level security;
+              drop policy conversations_own on conversations;
+              alter table conversations disable row level security;
