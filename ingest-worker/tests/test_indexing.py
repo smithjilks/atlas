@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from atlas_ingest.chunking import Block
+from atlas_ingest.embeddings import SparseVector
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import ParsedDocument
@@ -20,6 +21,14 @@ class FakeEmbedder:
 
     def embed_query(self, text):
         return [1.0, 0.0]
+
+
+class FakeSparse:
+    def encode_documents(self, texts):
+        return [SparseVector([len(t)], [1.0]) for t in texts]
+
+    def encode_query(self, text):
+        return SparseVector([0], [1.0])
 
 
 class Recorder:
@@ -46,7 +55,7 @@ def event() -> DocumentUploaded:
 
 def test_chunks_embed_with_heading_paths_then_store_sections_and_points() -> None:
     embedder, sections, index = FakeEmbedder(), Recorder(), Recorder()
-    indexing = DocumentIndexing(Words(), embedder, sections, index)
+    indexing = DocumentIndexing(Words(), embedder, FakeSparse(), sections, index)
     parsed = ParsedDocument(
         1,
         40,
@@ -69,13 +78,14 @@ def test_chunks_embed_with_heading_paths_then_store_sections_and_points() -> Non
     assert [s.heading_path for s in stored_sections] == [("Leave",), ("Hours",)]
     ((_, chunks, vectors),) = index.calls
     assert [c.text for c in chunks] == ["Everyone gets 25 days.", "Core hours are 10 to 4."]
-    assert len(vectors) == 2
+    assert [v.sparse.indices for v in vectors] == [[len(t)] for t in embedder.texts]
+    assert vectors[0].dense == [float(len(embedder.texts[0])), 1.0]
 
 
 def test_a_document_without_blocks_still_clears_its_older_versions() -> None:
     sections, index = Recorder(), Recorder()
 
-    count = DocumentIndexing(Words(), FakeEmbedder(), sections, index).index(
+    count = DocumentIndexing(Words(), FakeEmbedder(), FakeSparse(), sections, index).index(
         event(), ParsedDocument(1, 0, b"{}")
     )
 

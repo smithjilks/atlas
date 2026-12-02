@@ -50,10 +50,12 @@ class Settings(BaseSettings):
 
     # Search: chunks of up to chunk_max_tokens (counted by the embedding model's tokenizer),
     # each repeating chunk_overlap of the one before, in one Qdrant collection for all tenants.
+    # Each chunk has a dense vector (embedding_model) and BM25 term weights (sparse_model).
     qdrant_url: str = Field("http://localhost:6333", validation_alias=_shared("QDRANT_URL"))
     qdrant_collection: str = "atlas_chunks"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_batch_size: int = 32
+    sparse_model: str = "Qdrant/bm25"
     chunk_max_tokens: int = 500
     chunk_overlap: float = 0.15
 

@@ -10,6 +10,7 @@ from uuid import UUID
 from qdrant_client import QdrantClient, models
 
 from atlas_ingest.chunking import Chunk
+from atlas_ingest.embeddings import SparseVector
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,13 @@ logger = logging.getLogger(__name__)
 _NAMESPACE = UUID("6f0f7a52-30a0-4c6b-9d1e-7d1a1f6d6a10")
 # Group every member of a tenant belongs to; documents are shared with it until sharing exists.
 EVERYONE = "everyone"
+# Each point's two vectors: the dense embedding, and the sparse BM25 term weights.
+DENSE = "dense"
+SPARSE = "bm25"
+
+
+class OutdatedCollectionError(RuntimeError):
+    """The collection was created before points carried sparse vectors."""
 
 
 def section_id(document_id: UUID, content_hash: str, section_index: int) -> UUID:
@@ -50,9 +58,15 @@ class Hit:
     text: str
 
 
+@dataclass(frozen=True)
+class ChunkVectors:
+    dense: list[float]
+    sparse: SparseVector
+
+
 class ChunkIndex(Protocol):
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[list[float]]
+        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[ChunkVectors]
     ) -> None: ...
 
 
@@ -71,12 +85,19 @@ class QdrantChunkIndex:
 
     def ensure_collection(self) -> None:
         if self._client.collection_exists(self._collection):
+            params = self._client.get_collection(self._collection).config.params
+            if SPARSE not in (params.sparse_vectors or {}):
+                raise OutdatedCollectionError(
+                    f"Qdrant collection {self._collection} has no {SPARSE!r} sparse vectors: it "
+                    "was created before hybrid search. Delete it and index the documents again."
+                )
             return
         self._client.create_collection(
             self._collection,
-            vectors_config=models.VectorParams(
-                size=self._dimension, distance=models.Distance.COSINE
-            ),
+            vectors_config={
+                DENSE: models.VectorParams(size=self._dimension, distance=models.Distance.COSINE)
+            },
+            sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
         )
         keyword = models.PayloadSchemaType.KEYWORD
         self._client.create_payload_index(
@@ -91,7 +112,7 @@ class QdrantChunkIndex:
         )
 
     def replace(
-        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[list[float]]
+        self, document: IndexedDocument, chunks: Sequence[Chunk], vectors: Sequence[ChunkVectors]
     ) -> None:
         """Writes this version's chunks, then removes any other version's, so the document is
         searchable throughout."""
@@ -100,7 +121,12 @@ class QdrantChunkIndex:
         points = [
             models.PointStruct(
                 id=str(chunk_id(document.document_id, document.content_hash, chunk.index)),
-                vector=vector,
+                vector={
+                    DENSE: vector.dense,
+                    SPARSE: models.SparseVector(
+                        indices=vector.sparse.indices, values=vector.sparse.values
+                    ),
+                },
                 payload=self._payload(document, chunk),
             )
             for chunk, vector in zip(chunks, vectors, strict=True)
@@ -130,6 +156,7 @@ class QdrantChunkIndex:
         result = self._client.query_points(
             self._collection,
             query=vector,
+            using=DENSE,
             query_filter=models.Filter(
                 must=[
                     _match("tenant_id", str(tenant_id)),
