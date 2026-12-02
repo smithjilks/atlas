@@ -56,6 +56,28 @@ A collection created before sparse vectors existed is refused at startup (`Outda
 rather than half-used. Locally, start over with `make clean && make up` and upload or seed the
 documents again.
 
+## Knowledge graph
+
+With `NEO4J_URL` set, indexing also builds a knowledge graph of each document, for questions that
+chain facts across documents ("who signs a contractor's statement of work, and how much can they
+approve?").
+
+1. The worker asks core for the workspace's model (`GET /internal/tenants/{id}/model-access`,
+   with the worker token `ATLAS_WORKER_TOKEN`). Extraction runs on the workspace's own provider
+   and key; a workspace without a model gets no graph, and its documents are still searchable.
+2. The model reads each chunk (with its heading path) and lists the entities it names (roles,
+   teams, systems, documents, groups of people, places, topics) and the relations it states
+   between them (`SIGNS`, `APPROVES`, `OWNS`...). Up to `extraction_concurrency` chunks at once.
+3. Neo4j stores them per tenant:
+   `(:Entity)-[:MENTIONED_IN]->(:Chunk)` and `(:Entity)-[:RELATED {type, chunk_id}]->(:Entity)`.
+   A `Chunk` node has its Qdrant point's id, so a graph query ends in passages the AI service
+   reads from the vector index. Entities are shared by every document of the tenant that names
+   them, which is what lets a question hop from one document to another.
+
+Writing a document's part of the graph is one transaction that first removes what an earlier
+version wrote, and entities no chunk mentions any more are deleted. A key or model the provider
+refuses means no graph for that document; rate limits and outages fail the event so it is retried.
+
 ## How it consumes
 
 - core publishes `DocumentUploaded` events through its outbox; Debezium puts them on
@@ -137,11 +159,17 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_EMBEDDING_MODEL`         | `BAAI/bge-small-en-v1.5` |
 | `ATLAS_INGEST_CHUNK_MAX_TOKENS`        | `500`                   |
 | `ATLAS_INGEST_CHUNK_OVERLAP`           | `0.15`                  |
+| `ATLAS_INGEST_EXTRACTION_CONCURRENCY`  | `4` (chunks extracted at once) |
+| `ATLAS_INGEST_EXTRACTION_MAX_TOKENS`   | `2048`                  |
+| `ATLAS_INGEST_OLLAMA_ALLOWED_HOSTS`    | `localhost,127.0.0.1,host.docker.internal,ollama` |
 
 `QDRANT_URL` (default `http://localhost:6333`) and the database settings are shared too: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
 `POSTGRES_INGEST_USER` and `POSTGRES_INGEST_PASSWORD`. S3 settings are shared with core: `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and
 `S3_BUCKET_DOCUMENTS`, read from the repo-root `.env` (each can be overridden with an
 `ATLAS_INGEST_` prefix).
+
+The graph reads `NEO4J_URL` (empty turns it off), `NEO4J_USER`, `NEO4J_PASSWORD`, `CORE_URL`
+(default `http://localhost:8081`) and `ATLAS_WORKER_TOKEN` the same way.
 
 With Docker Desktop on Linux, set `TESTCONTAINERS_RYUK_DISABLED=true` if Testcontainers can't
 mount the Docker socket for its cleanup container.

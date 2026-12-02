@@ -157,3 +157,20 @@ def qdrant_url() -> Iterator[str]:
                     raise
             time.sleep(0.5)
         yield url
+
+
+NEO4J_IMAGE = "neo4j:5.26-community"
+NEO4J_PASSWORD = "atlas-test-password"
+
+
+@pytest.fixture(scope="session")
+def neo4j_url() -> Iterator[str]:
+    """Neo4j, the same image as compose's graph profile."""
+    container = (
+        DockerContainer(NEO4J_IMAGE)
+        .with_exposed_ports(7687)
+        .with_env("NEO4J_AUTH", f"neo4j/{NEO4J_PASSWORD}")
+        .waiting_for(LogMessageWaitStrategy("Started.").with_startup_timeout(120))
+    )
+    with container:
+        yield f"bolt://{container.get_container_host_ip()}:{container.get_exposed_port(7687)}"

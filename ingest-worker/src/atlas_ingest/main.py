@@ -3,6 +3,7 @@
 import logging
 import signal
 
+from neo4j import GraphDatabase
 from qdrant_client import QdrantClient
 
 from atlas_ingest.config import Settings, get_settings
@@ -10,12 +11,14 @@ from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
 from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
 from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.graph import GraphIndexing, Neo4jGraphStore
 from atlas_ingest.handler import UploadHandler
 from atlas_ingest.index import QdrantChunkIndex
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.kafka_consumer import EventConsumer, MessageSource, kafka_source
 from atlas_ingest.ledger import Ledger, PostgresLedger, migrate
+from atlas_ingest.models import CoreTenantModels, TextModelFactory
 from atlas_ingest.parsing import DoclingParser
 from atlas_ingest.publisher import EventPublisher, KafkaPublisher
 from atlas_ingest.sections import PostgresSectionStore, SectionStore
@@ -48,8 +51,30 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
         settings.chunk_max_tokens,
         settings.chunk_overlap,
         settings.parent_max_tokens,
+        build_graph(settings),
     )
     return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing)
+
+
+def build_graph(settings: Settings) -> GraphIndexing | None:
+    if not settings.neo4j_url:
+        logger.info("No Neo4j configured; documents get no knowledge graph")
+        return None
+    driver = GraphDatabase.driver(
+        settings.neo4j_url, auth=(settings.neo4j_user, settings.neo4j_password)
+    )
+    store = Neo4jGraphStore(driver)
+    store.ensure_schema()
+    return GraphIndexing(
+        CoreTenantModels(settings.core_url, settings.worker_token),
+        TextModelFactory(
+            settings.extraction_max_tokens,
+            settings.model_timeout_seconds,
+            settings.allowed_ollama_hosts,
+        ),
+        store,
+        concurrency=settings.extraction_concurrency,
+    )
 
 
 def build_consumer(

@@ -5,10 +5,13 @@ description = "Atlas ingestion worker: parses, chunks and indexes documents."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "anthropic>=2.16",
     "boto3>=1.44",
     "confluent-kafka>=2.16",
     "docling>=2.155",
     "fastembed>=0.7",
+    "neo4j>=5.28",
+    "openai>=2",
     "psycopg[binary]>=3.3",
     "pydantic-settings>=2.6",
     "qdrant-client>=1.20,<1.21",
@@ -28,7 +31,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
-    "testcontainers[kafka]>=4.15",
+    "testcontainers[kafka,neo4j]>=4.15",
 ]
 
 [build-system]

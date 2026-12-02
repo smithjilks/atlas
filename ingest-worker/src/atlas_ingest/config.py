@@ -61,6 +61,28 @@ class Settings(BaseSettings):
     # Sections up to this many tokens are stored whole with each of their chunks.
     parent_max_tokens: int = 1000
 
+    # The knowledge graph. Each chunk's entities and relations are extracted with the workspace's
+    # own model, which core hands over for the worker token. An empty neo4j_url turns it off.
+    neo4j_url: str = Field("", validation_alias=_shared("NEO4J_URL"))
+    neo4j_user: str = Field("neo4j", validation_alias=_shared("NEO4J_USER"))
+    neo4j_password: str = Field("", validation_alias=_shared("NEO4J_PASSWORD"))
+    core_url: str = Field("http://localhost:8081", validation_alias=_shared("CORE_URL"))
+    worker_token: str = Field(
+        "dev-only-worker-token-change-me", validation_alias=_shared("ATLAS_WORKER_TOKEN")
+    )
+    extraction_max_tokens: int = 2048
+    # Chunks extracted at once for one document.
+    extraction_concurrency: int = 4
+    model_timeout_seconds: float = 60.0
+    # Hosts a workspace's Ollama address may point at (the worker calls that address).
+    ollama_allowed_hosts: str = "localhost,127.0.0.1,host.docker.internal,ollama"
+
+    @property
+    def allowed_ollama_hosts(self) -> frozenset[str]:
+        return frozenset(
+            h.strip().lower() for h in self.ollama_allowed_hosts.split(",") if h.strip()
+        )
+
     # The worker's own schema ("ingest") in the shared Postgres, reached as its own role.
     postgres_host: str = Field("localhost", validation_alias=_shared("POSTGRES_HOST"))
     postgres_port: int = Field(5432, validation_alias=_shared("POSTGRES_PORT"))
