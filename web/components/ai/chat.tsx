@@ -53,6 +53,26 @@ export function Chat({
   const nextId = useRef(0)
   const end = useRef<HTMLDivElement>(null)
 
+  // The page moved to another conversation (the list, a link, a new chat): show its turns. The
+  // conversation this chat just started, arriving in the address once saved, is not another one,
+  // so nothing that's open (a source, a half-typed follow-up) is lost when it does.
+  const [shownId, setShownId] = useState(initialConversationId)
+  const [startedId, setStartedId] = useState<string | null>(null)
+  if (initialConversationId !== shownId) {
+    setShownId(initialConversationId)
+    if (initialConversationId === null || initialConversationId !== startedId) {
+      setTurns(initialTurns)
+      setDraft("")
+      setStartedId(null)
+    }
+  }
+  useEffect(() => {
+    if (conversationId.current !== initialConversationId) {
+      controller.current?.abort()
+      conversationId.current = initialConversationId
+    }
+  }, [initialConversationId])
+
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" })
   }, [turns])
@@ -114,6 +134,7 @@ export function Chat({
           update(id, { id, question, status: "answered", answer: final })
           if (final.conversationId && !conversationId.current) {
             conversationId.current = final.conversationId
+            setStartedId(final.conversationId)
             // Keep the conversation in the address so a refresh reopens it, and list it.
             window.history.replaceState(
               null,
