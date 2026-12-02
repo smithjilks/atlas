@@ -11,7 +11,7 @@ JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml)
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up down clean cdc-setup connector ps logs seed test lint fmt \
-        test-python lint-python fmt-python eval eval-review eval-check \
+        test-python lint-python fmt-python eval eval-all eval-baseline eval-review eval-check \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
@@ -74,8 +74,17 @@ fmt-python: ## Format the Python services
 
 ## ---------- Evaluation ----------
 
-eval: ## Answer and score the golden set (needs ANTHROPIC_API_KEY); writes eval/reports/
-	uv run --directory eval atlas-eval run $(if $(n),--limit $(n))
+EVAL_SAMPLE ?= 30
+
+eval: ## Score the CI sample of the golden set (needs ANTHROPIC_API_KEY); writes eval/reports/
+	uv run --directory eval atlas-eval run --sample $(EVAL_SAMPLE)
+
+eval-all: ## Score the whole golden set (several times the cost of the sample)
+	uv run --directory eval atlas-eval run
+
+eval-baseline: ## Score the CI sample and save it as the baseline the gate compares with
+	uv run --directory eval atlas-eval run --sample $(EVAL_SAMPLE) --name baseline
+	cp eval/reports/baseline.json eval/baseline.json
 
 eval-review: ## Accept, edit or reject golden-set candidates
 	uv run --directory eval atlas-eval review
