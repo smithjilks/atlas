@@ -87,6 +87,10 @@ RETRIEVAL_SETTINGS = (
     "sparse_model",
     "retrieval_limit",
     "min_score",
+    "reranker_model",
+    "rerank_candidates",
+    "reranker_max_length",
+    "min_relevance",
 )
 
 
