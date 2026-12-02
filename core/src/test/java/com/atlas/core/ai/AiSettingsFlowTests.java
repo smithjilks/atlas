@@ -260,12 +260,13 @@ class AiSettingsFlowTests {
     private String storedKeyColumn(UUID tenantId) throws SQLException {
         try (var connection = DriverManager.getConnection(
                         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-                var statement = connection.prepareStatement(
-                        "select convert_from(api_key_ciphertext, 'LATIN1') from ai_settings where tenant_id = ?")) {
+                var statement =
+                        connection.prepareStatement("select api_key_ciphertext from ai_settings where tenant_id = ?")) {
             statement.setObject(1, tenantId);
             try (var rows = statement.executeQuery()) {
                 rows.next();
-                return rows.getString(1);
+                // Decoded here: Postgres can't turn ciphertext holding a 0x00 byte into text.
+                return new String(rows.getBytes(1), java.nio.charset.StandardCharsets.ISO_8859_1);
             }
         }
     }
