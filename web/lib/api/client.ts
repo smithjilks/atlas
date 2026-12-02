@@ -6,7 +6,7 @@ import { ApiError } from "./errors"
 import { GATEWAY_URL } from "./gateway"
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE"
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
   /** Sent as JSON, or as multipart when it is FormData. */
   body?: unknown
   /** Send without the signed-in user's token (sign-in, sign-up, refresh, invite lookup). */

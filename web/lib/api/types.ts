@@ -6,6 +6,7 @@ export type Permission =
   | "DOCUMENTS_WRITE"
   | "MEMBERS_MANAGE"
   | "TENANT_MANAGE"
+  | "SETTINGS_MANAGE"
 
 export type Role = "ADMIN" | "EDITOR" | "MEMBER"
 
@@ -72,4 +73,33 @@ export type AtlasDocument = {
   pageCount?: number | null
   createdAt: string
   updatedAt: string
+}
+
+export type AiProvider = "ANTHROPIC" | "OPENAI" | "DEEPSEEK" | "OLLAMA"
+
+/** The workspace's model. The API key never comes back; only its last characters. */
+export type AiSettings = {
+  provider: AiProvider
+  model: string
+  baseUrl: string | null
+  hasApiKey: boolean
+  apiKeyHint: string | null
+  updatedAt: string
+}
+
+/** A source an answer cites as [number]. */
+export type Citation = {
+  number: number
+  documentId: string
+  filename: string
+  headingPath: string[]
+  pages: number[]
+  snippet: string
+}
+
+export type QueryAnswer = {
+  answer: string
+  citations: Citation[]
+  model: string | null
+  provider: AiProvider | null
 }
