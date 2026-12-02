@@ -1,10 +1,12 @@
-"""Making a parsed document searchable: chunk, embed (dense and sparse), store sections, index."""
+"""Making a parsed document searchable: chunk, embed (dense and sparse), store sections, index,
+and (when a graph is configured) extract its entities."""
 
 import logging
 
 from atlas_ingest.chunking import Tokenizer, chunk
 from atlas_ingest.embeddings import Embedder, SparseEncoder
 from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.graph import GraphIndexing
 from atlas_ingest.index import ChunkIndex, ChunkVectors, IndexedDocument
 from atlas_ingest.parsing import ParsedDocument
 from atlas_ingest.sections import SectionStore
@@ -26,6 +28,7 @@ class DocumentIndexing:
         max_tokens: int = 500,
         overlap: float = 0.15,
         parent_max_tokens: int = 1000,
+        graph: GraphIndexing | None = None,
     ) -> None:
         self._tokenizer = tokenizer
         self._embedder = embedder
@@ -35,6 +38,7 @@ class DocumentIndexing:
         self._max_tokens = max_tokens
         self._overlap = overlap
         self._parent_max_tokens = parent_max_tokens
+        self._graph = graph
 
     def index(self, event: DocumentUploaded, parsed: ParsedDocument) -> int:
         """Indexes the document and returns how many chunks it has."""
@@ -60,6 +64,8 @@ class DocumentIndexing:
         }
         self._sections.replace(document, chunked.sections)
         self._index.replace(document, chunked.chunks, vectors, parents)
+        if self._graph is not None:
+            self._graph.index(document, chunked.chunks)
         logger.info(
             "Indexed document %s: %d sections, %d chunks",
             event.document_id,
