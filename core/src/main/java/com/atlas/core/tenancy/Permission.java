@@ -14,5 +14,7 @@ public enum Permission {
     /** Invite people, change their roles and remove them. */
     MEMBERS_MANAGE,
     /** Rename or delete the tenant. */
-    TENANT_MANAGE
+    TENANT_MANAGE,
+    /** Choose the workspace's AI provider and model, and set its API key. */
+    SETTINGS_MANAGE
 }

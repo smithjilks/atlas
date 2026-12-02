@@ -69,6 +69,13 @@ atlas:
     valid-for: ${ATLAS_INVITATIONS_VALID_FOR:7d}
     # Signs invite links. The default is for development only and is logged as such.
     secret: ${ATLAS_INVITATIONS_SECRET:dev-only-invitation-secret-change-me}
+  secrets:
+    # Encrypts workspace secrets (model API keys) at rest; at least 32 characters. Changing it makes
+    # stored keys unreadable. The default is for development only and is logged as such.
+    key: ${ATLAS_SECRETS_KEY:dev-only-secrets-key-change-me-before-sharing}
+  internal:
+    # Shared with the AI service, which presents it to read a workspace's model settings.
+    service-token: ${ATLAS_SERVICE_TOKEN:dev-only-service-token-change-me}
   documents:
     # Where the ingestion worker publishes what became of each document.
     status-topic: ${ATLAS_DOCUMENTS_STATUS_TOPIC:atlas.document.status}
