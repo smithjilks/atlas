@@ -92,6 +92,7 @@ RETRIEVAL_SETTINGS = (
     "reranker_max_length",
     "reranker_batch_size",
     "min_relevance",
+    "expand_sections",
 )
 
 

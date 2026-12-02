@@ -47,6 +47,7 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
         index,
         settings.chunk_max_tokens,
         settings.chunk_overlap,
+        settings.parent_max_tokens,
     )
     return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing)
 

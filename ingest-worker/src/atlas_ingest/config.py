@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     sparse_model: str = "Qdrant/bm25"
     chunk_max_tokens: int = 500
     chunk_overlap: float = 0.15
+    # Sections up to this many tokens are stored whole with each of their chunks.
+    parent_max_tokens: int = 1000
 
     # The worker's own schema ("ingest") in the shared Postgres, reached as its own role.
     postgres_host: str = Field("localhost", validation_alias=_shared("POSTGRES_HOST"))

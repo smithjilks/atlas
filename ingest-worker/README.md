@@ -39,8 +39,9 @@ uv run atlas-search --tenant <tenant id> "How many days of leave do we get?"
    against the chunk's length). Qdrant applies each word's rarity (IDF) at search time. Dense
    vectors find paraphrases; sparse ones find exact codes, names and numbers that an embedding
    blurs.
-3. **Parent sections** go to `ingest.sections` in Postgres, so an answer can read the whole
-   section around a chunk it found.
+3. **Parent sections** go to `ingest.sections` in Postgres. A section of up to 1000 tokens
+   (`parent_max_tokens`) is also stored whole with each of its chunks (`section_text`), so the AI
+   service can hand the model the whole section around a chunk it found without another lookup.
 4. **Vectors** go to the Qdrant collection `atlas_chunks`, one for all tenants, as two named
    vectors per point: `dense` and `bm25`. `tenant_id` has a
    tenant-partitioned payload index, and every search filters on the tenant and the caller's

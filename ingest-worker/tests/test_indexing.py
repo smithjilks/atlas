@@ -76,10 +76,34 @@ def test_chunks_embed_with_heading_paths_then_store_sections_and_points() -> Non
     ((document, stored_sections),) = sections.calls
     assert (document.tenant_id, document.document_id) == (uploaded.tenant_id, uploaded.document_id)
     assert [s.heading_path for s in stored_sections] == [("Leave",), ("Hours",)]
-    ((_, chunks, vectors),) = index.calls
+    ((_, chunks, vectors, parents),) = index.calls
     assert [c.text for c in chunks] == ["Everyone gets 25 days.", "Core hours are 10 to 4."]
     assert [v.sparse.indices for v in vectors] == [[len(t)] for t in embedder.texts]
     assert vectors[0].dense == [float(len(embedder.texts[0])), 1.0]
+    assert parents == {0: "Everyone gets 25 days.", 1: "Core hours are 10 to 4."}
+
+
+def test_only_short_sections_travel_whole_with_their_chunks() -> None:
+    index = Recorder()
+    indexing = DocumentIndexing(
+        Words(), FakeEmbedder(), FakeSparse(), Recorder(), index, parent_max_tokens=5
+    )
+    parsed = ParsedDocument(
+        1,
+        40,
+        b"{}",
+        (
+            Block("heading", "Short"),
+            Block("text", "Four words in here.", 1),
+            Block("heading", "Long"),
+            Block("text", "This one has rather more than five words in it.", 1),
+        ),
+    )
+
+    indexing.index(event(), parsed)
+
+    ((_, _, _, parents),) = index.calls
+    assert parents == {0: "Four words in here."}
 
 
 def test_a_document_without_blocks_still_clears_its_older_versions() -> None:

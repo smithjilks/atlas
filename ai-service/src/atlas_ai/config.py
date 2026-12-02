@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     # one padded batch, 476 ms in batches of 4.
     reranker_batch_size: int = 4
     min_relevance: float = 0.0
+    # Hand the model each found chunk's whole section when the worker stored it (sections up to
+    # 1000 tokens). On the golden set: the quote in the top passage 89.7% -> 91.5%, for 3% more
+    # words in the prompt.
+    expand_sections: bool = True
 
     # Generation.
     max_answer_tokens: int = 2048
