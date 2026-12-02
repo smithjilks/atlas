@@ -1,14 +1,15 @@
-# The eval gate: answers the golden set with a real model and fails a PR whose faithfulness falls
-# more than 3 points below main's. It costs money per run, so it runs only when what's measured
-# changes: the prompt, retrieval, citations, how documents are parsed and chunked, or the harness.
+# The eval gate: answers a fixed sample of the golden set with a real model and fails a PR whose
+# faithfulness falls more than 3 points below the baseline committed on master (eval/baseline.json).
 #
-# Runs on main keep their report as the baseline artifact; a PR compares against the latest one.
-# Needs the ANTHROPIC_API_KEY repository secret; without it (or on forks) the gate is skipped.
+# Every run costs money, so it is opt-in: add the `run-eval` label to a PR that changes what's
+# measured (the prompt, retrieval, citations, parsing and chunking, or the harness), or start it by
+# hand from the Actions tab. Needs the ANTHROPIC_API_KEY repository secret.
 name: Eval
 
 on:
   pull_request:
-    paths: &measured
+    types: [labeled, synchronize]
+    paths:
       - ai-service/src/atlas_ai/prompting.py
       - ai-service/src/atlas_ai/answering.py
       - ai-service/src/atlas_ai/retrieval.py
@@ -23,13 +24,15 @@ on:
       - ingest-worker/src/atlas_ingest/index.py
       - eval/corpus/**
       - eval/golden/golden.jsonl
+      - eval/baseline.json
       - eval/src/**
       - eval/pyproject.toml
       - .github/workflows/eval.yml
-  push:
-    branches: [master]
-    paths: *measured
   workflow_dispatch:
+    inputs:
+      sample:
+        description: Questions to score, spread over the kinds (0 for the whole golden set)
+        default: "30"
 
 concurrency:
   group: eval-${{ github.event.pull_request.number || github.ref }}
@@ -37,74 +40,73 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
   pull-requests: write
 
 jobs:
   eval:
+    # On a PR: when the label is added, and on each push while it stays on.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-eval') ||
+      (github.event.action == 'synchronize' &&
+        contains(github.event.pull_request.labels.*.name, 'run-eval'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
+      SAMPLE: ${{ inputs.sample || '30' }}
     defaults:
       run:
         working-directory: eval
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Check that the gate can run
-        id: ready
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::notice::Eval skipped: no ANTHROPIC_API_KEY secret (or a fork's PR)."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [ ! -s golden/golden.jsonl ]; then
-            echo "::notice::Eval skipped: the golden set has no reviewed questions yet."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::error::The eval needs the ANTHROPIC_API_KEY repository secret."
+            exit 1
           fi
       - uses: astral-sh/setup-uv@v10.4.0
-        if: steps.ready.outputs.run == 'true'
         with:
           enable-cache: true
           cache-dependency-glob: eval/uv.lock
       - uses: actions/cache@v6
-        if: steps.ready.outputs.run == 'true'
         with:
           path: ~/.cache/huggingface
           key: hf-eval-${{ hashFiles('eval/uv.lock') }}
           restore-keys: hf-eval-
-      - name: Answer and score the golden set
-        if: steps.ready.outputs.run == 'true'
+      - name: Answer and score the sample
         run: |
           uv sync --locked --no-dev
-          uv run atlas-eval run --name head
+          if [ "$SAMPLE" = "0" ]; then size=""; else size="--sample $SAMPLE"; fi
+          uv run atlas-eval run $size --name head
       - uses: actions/upload-artifact@v6
-        if: steps.ready.outputs.run == 'true'
+        if: always()
         with:
           name: eval-report
           path: eval/reports/head.*
-      - name: Fetch main's latest report
+          if-no-files-found: ignore
+      # The baseline comes from master, not this branch, so a PR can't lower its own bar.
+      - name: Fetch master's baseline
         id: baseline
-        if: steps.ready.outputs.run == 'true' && github.event_name == 'pull_request'
         run: |
-          run_id=$(gh run list --workflow eval.yml --branch master --event push --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ] && gh run download "$run_id" --name eval-report --dir baseline; then
+          if git show origin/master:eval/baseline.json > master-baseline.json 2>/dev/null; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No report from main yet; showing this PR's scores without a gate."
+            echo "::notice::No baseline on master yet; showing this run's scores without a gate."
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Compare with main
+      - name: Compare with the baseline
         id: compare
         if: steps.baseline.outputs.found == 'true'
-        run: uv run atlas-eval compare baseline/head.json reports/head.json --output comparison.md
+        run: uv run atlas-eval compare master-baseline.json reports/head.json --output comparison.md
         continue-on-error: true
       - name: Post the scores on the PR
-        if: steps.ready.outputs.run == 'true' && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         run: |
           {
             echo "<!-- atlas-eval -->"
@@ -115,5 +117,5 @@ jobs:
       - name: Fail when faithfulness fell
         if: steps.compare.outcome == 'failure'
         run: |
-          echo "::error::Faithfulness fell by more than 3 points against main."
+          echo "::error::Faithfulness fell by more than 3 points against master's baseline."
           exit 1
