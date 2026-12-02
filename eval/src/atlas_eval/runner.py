@@ -12,16 +12,18 @@ Questions with no answer in the corpus are scored only on whether the assistant 
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from neo4j import Driver, GraphDatabase
 from qdrant_client import QdrantClient
 
 from atlas_ai.answering import QuestionAnswering
@@ -30,6 +32,7 @@ from atlas_ai.config import Settings
 from atlas_ai.model_access import ModelAccess, Provider
 from atlas_ai.models import Completion, ModelFactory
 from atlas_ai.retrieval import Passage, Retriever, build_retriever
+from atlas_eval import graph as eval_graph
 from atlas_eval import indexing
 from atlas_eval.golden import Pair
 from atlas_eval.judge import Judge
@@ -93,6 +96,9 @@ RETRIEVAL_SETTINGS = (
     "reranker_batch_size",
     "min_relevance",
     "expand_sections",
+    "graph",
+    "graph_candidates",
+    "graph_max_mentions",
 )
 
 
@@ -100,9 +106,26 @@ def retrieval_settings(overrides: dict[str, Any] | None = None) -> Settings:
     return Settings(qdrant_collection=indexing.COLLECTION, **(overrides or {}))
 
 
-def retriever_for(client: QdrantClient, overrides: dict[str, Any] | None = None) -> Retriever:
-    """The service's retrieval pipeline over the eval's local index."""
-    return build_retriever(retrieval_settings(overrides), client)
+def retriever_for(
+    client: QdrantClient, overrides: dict[str, Any] | None = None, graph: Driver | None = None
+) -> Retriever:
+    """The service's retrieval pipeline over the eval's local index (and, given a driver, the
+    corpus's knowledge graph)."""
+    return build_retriever(retrieval_settings(overrides), client, graph)
+
+
+@contextlib.contextmanager
+def graph_for(client: QdrantClient, overrides: dict[str, Any] | None) -> Iterator[Driver | None]:
+    """A driver for a Neo4j holding the corpus's graph when the settings turn the graph on."""
+    if not retrieval_settings(overrides).graph:
+        yield None
+        return
+    with eval_graph.loaded(client) as (url, auth):
+        driver = GraphDatabase.driver(url, auth=auth)
+        try:
+            yield driver
+        finally:
+            driver.close()
 
 
 class _RecordingRetriever:
@@ -141,7 +164,9 @@ class _MeteredFactory:
 
 def answer_all(pairs: Sequence[Pair], config: RunConfig, meter: UsageMeter) -> list[Result]:
     client = indexing.build()
-    retriever = _RecordingRetriever(retriever_for(client, config.retrieval))
+    stack = contextlib.ExitStack()
+    graph = stack.enter_context(graph_for(client, config.retrieval))
+    retriever = _RecordingRetriever(retriever_for(client, config.retrieval, graph))
     access = ModelAccess(config.provider, config.answer_model, config.base_url, config.api_key)
     answering = QuestionAnswering(
         _StaticSettings(access),
@@ -172,6 +197,7 @@ def answer_all(pairs: Sequence[Pair], config: RunConfig, meter: UsageMeter) -> l
         with ThreadPoolExecutor(config.concurrency) as pool:
             return list(pool.map(one, pairs))
     finally:
+        stack.close()
         client.close()
 
 

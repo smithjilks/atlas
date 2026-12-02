@@ -11,7 +11,7 @@ JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml)
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up down clean cdc-setup connector ps logs seed test lint fmt \
-        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-review eval-check \
+        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-graph eval-review eval-check \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
@@ -86,8 +86,11 @@ eval-baseline: ## Score the CI sample and save it as the baseline the gate compa
 	uv run --directory eval atlas-eval run --sample $(EVAL_SAMPLE) --name baseline
 	cp eval/reports/baseline.json eval/baseline.json
 
-eval-retrieval: ## Measure retrieval alone on the whole golden set, free (no model calls); s="hybrid=false"
-	uv run --directory eval atlas-eval retrieval $(foreach x,$(s),--set $(x))
+eval-retrieval: ## Measure retrieval alone, free (no model calls); s="graph=true" q=multi-hop|all
+	uv run --directory eval atlas-eval retrieval --questions $(or $(q),golden) $(foreach x,$(s),--set $(x))
+
+eval-graph: ## Extract entities for corpus chunks with no saved extraction (needs ANTHROPIC_API_KEY)
+	uv run --directory eval atlas-eval graph
 
 eval-review: ## Accept, edit or reject golden-set candidates
 	uv run --directory eval atlas-eval review

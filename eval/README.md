@@ -43,6 +43,16 @@ Either way, **nothing is used until a person accepts it** with `atlas-eval revie
 each question with the passage around its quote. Accepted pairs go to `golden/golden.jsonl`,
 which is what runs.
 
+### Multi-hop questions
+
+`golden/multi-hop.jsonl` holds 30 questions whose answer needs two passages, usually in two
+documents. Most are bridge questions that leave out the entity linking the two ("up to what
+amount can the person who signs a contractor's statement of work approve purchases?": the
+department head, then the procurement limits); the rest compare what two documents say. Each
+lists its `evidence`, every passage the answer needs as a source and a quote, all checked
+against the corpus by `atlas-eval check`. They were drafted by hand and are kept apart from the
+main set, so its sample (and the CI baseline) doesn't change.
+
 ## What's measured
 
 Each question goes through the AI service's own `QuestionAnswering`: the same retrieval
@@ -84,6 +94,43 @@ was returned, overall and in the top 1 and top 3), how often nothing comes back 
 and answerable questions, and p50/p95 latency. Override any of the service's retrieval settings to
 compare: `make eval-retrieval s="hybrid=false"`, or
 `uv run atlas-eval retrieval --set rerank_candidates=50 --json out.json`.
+
+`make eval-retrieval q=multi-hop` runs the multi-hop questions instead (`q=all` runs both) and
+adds **evidence recall** (the share of needed passages returned) and **all evidence** (how often
+every one was).
+
+## The knowledge graph
+
+`s="graph=true"` adds the AI service's graph retrieval. The graph is built with the worker's own
+code from `graph/extractions.jsonl`: each corpus chunk's entities and relations, extracted once by
+Claude Haiku 5.5 (169 chunks, $0.39) and committed, so rebuilding it costs nothing. The file is
+keyed by a hash of the chunk's text, the model and the extraction prompt; `make eval-graph`
+extracts only chunks that changed (and needs `ANTHROPIC_API_KEY`), and a test fails while any
+chunk has no saved extraction. Neo4j is a throwaway container, or `ATLAS_EVAL_NEO4J_URL` (with
+`ATLAS_EVAL_NEO4J_USER` and `ATLAS_EVAL_NEO4J_PASSWORD`) to use one that's running.
+
+Vector search against vector search plus the graph, on the 30 multi-hop questions:
+
+| Retrieval | Evidence recall | All evidence | MRR | p95 |
+|---|---:|---:|---:|---:|
+| Hybrid + re-rank (20 candidates) | 98.3 | 96.7 | 76.7 | 235 ms |
+| + graph (10 passages to the re-ranker) | 98.3 | 96.7 | 76.7 | 402 ms |
+| 6 candidates, no graph | 100.0 | 100.0 | 76.5 | 116 ms |
+| 6 candidates + graph | 98.3 | 96.7 | 76.7 | 349 ms |
+
+The graph adds nothing here. The corpus is small (169 chunks), and the bridge passage shares
+enough words with the question ("approve purchases") that hybrid search finds it directly, even
+with only 6 candidates. The graph does reach it (a test checks the statement of work leads to
+the procurement limits), but the re-ranker scores each passage on its own text, so a passage it
+also found changes nothing. Placing graph passages after re-ranking instead (reciprocal rank
+fusion with the graph's order, or reserving one or two of the six slots) lowered evidence recall
+to 86.7–96.7, and lowered quote recall on the main set from 99.6 to 95.5 with fusion. On the main
+set, 79 of 234 questions are routed to the graph and the scores don't move (quote recall 99.6,
+in the top passage 91.5).
+
+So the graph is off by default in the AI service (`ATLAS_AI_GRAPH`). Where it should pay off is a
+larger corpus, in which the bridge passage falls out of the vector search's candidates; a corpus
+like that is the next thing to measure it on.
 
 ## Reports
 

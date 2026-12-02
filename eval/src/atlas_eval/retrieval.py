@@ -36,6 +36,9 @@ class Outcome:
     # Words handed to the model: what each question's context costs.
     context_words: int
     milliseconds: float
+    # Multi-hop questions: how many of the passages the answer needs were returned.
+    evidence_found: int = 0
+    evidence_total: int = 0
 
 
 def words(text: str) -> list[str]:
@@ -81,6 +84,11 @@ def _outcome(pair: Pair, passages: Sequence[Passage], milliseconds: float) -> Ou
         quote_rank=quote_rank,
         context_words=sum(len(p.text.split()) for p in passages),
         milliseconds=milliseconds,
+        evidence_found=sum(
+            any(p.filename == e["source"] and holds_quote(p.text, e["quote"]) for p in passages)
+            for e in pair.evidence
+        ),
+        evidence_total=len(pair.evidence),
     )
 
 
@@ -101,6 +109,17 @@ def summarise(outcomes: Sequence[Outcome]) -> dict[str, float | None]:
         else None,
         "p50_ms": round(statistics.median(times), 1) if times else None,
         "p95_ms": round(percentile(times, 95), 1) if times else None,
+        **_evidence([o for o in outcomes if o.evidence_total]),
+    }
+
+
+def _evidence(outcomes: Sequence[Outcome]) -> dict[str, float | None]:
+    """For multi-hop questions: the share of needed passages returned, and how often all were."""
+    if not outcomes:
+        return {}
+    return {
+        "evidence_recall": _percent(o.evidence_found / o.evidence_total for o in outcomes),
+        "all_evidence": _percent(o.evidence_found == o.evidence_total for o in outcomes),
     }
 
 
@@ -110,6 +129,7 @@ def by_kind(outcomes: Sequence[Outcome]) -> dict[str, dict[str, float | None]]:
         kind: {
             "mrr": _percent(o.reciprocal_rank for o in outcomes if o.kind == kind),
             "quote_recall": _percent(o.quote_found for o in outcomes if o.kind == kind),
+            **_evidence([o for o in outcomes if o.kind == kind and o.evidence_total]),
         }
         for kind in kinds
     }
