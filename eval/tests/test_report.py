@@ -53,3 +53,14 @@ def test_the_markdown_report_lists_scores_and_the_worst_answers() -> None:
     assert "| Faithfulness | 90.0 |" in text
     assert "about $0.50" in text
     assert "Lowest-scored answers" in text
+
+
+def test_runs_with_different_questions_or_models_cannot_be_compared() -> None:
+    base, other_judge = run_with(0.9), run_with(0.9)
+    other_judge["config"]["judge_model"] = "claude-sonnet-5-5"
+    assert not report.compare(base, other_judge).comparable
+    fewer = run_with(0.5)
+    fewer["results"] = fewer["results"][:1]
+    comparison = report.compare(base, fewer)
+    assert (comparison.comparable, comparison.failed) == (False, False)
+    assert "different questions" in comparison.table

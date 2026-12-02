@@ -44,7 +44,7 @@ class RunConfig:
     # Another provider answers instead (tests use the stand-in model through "ollama").
     provider: Provider = Provider.ANTHROPIC
     base_url: str | None = None
-    judge_model: str = "claude-sonnet-5-5"
+    judge_model: str = "claude-haiku-5-5"
     retrieval_limit: int = 6
     min_score: float = 0.35
     max_answer_tokens: int = 2048

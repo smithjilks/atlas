@@ -27,3 +27,16 @@ def test_problems_catches_misquotes_duplicates_and_bad_unanswerables() -> None:
         "a-1: an unanswerable question has no source or quote",
         "a-4: unknown source 'missing.html'",
     ]
+
+
+def test_a_sample_spreads_over_the_kinds_and_is_stable() -> None:
+    pairs = [
+        golden.Pair(f"{kind}-{i}", f"q {kind} {i}", "r", kind, None, None)
+        for kind in ("fact", "table", "unanswerable")
+        for i in range(5)
+    ]
+    chosen = golden.sample(pairs, 7)
+    assert [p.kind for p in chosen][:3] == ["fact", "table", "unanswerable"]
+    assert len(chosen) == 7
+    assert golden.sample(pairs, 7) == chosen
+    assert len(golden.sample(pairs, 100)) == 15
