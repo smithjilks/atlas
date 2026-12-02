@@ -8,7 +8,7 @@ from qdrant_client import QdrantClient
 from atlas_ingest.config import Settings, get_settings
 from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
-from atlas_ingest.embeddings import SentenceTransformerEmbedder
+from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.handler import UploadHandler
 from atlas_ingest.index import QdrantChunkIndex
@@ -42,6 +42,7 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
     indexing = DocumentIndexing(
         embedder.tokenizer(),
         embedder,
+        Bm25Encoder(settings.sparse_model),
         sections,
         index,
         settings.chunk_max_tokens,

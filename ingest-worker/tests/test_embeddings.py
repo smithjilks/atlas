@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from atlas_ingest.embeddings import SentenceTransformerEmbedder
+from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
 
 
 @pytest.fixture(scope="module")
@@ -55,3 +55,15 @@ def test_counts_tokens_like_the_model(embedder: SentenceTransformerEmbedder) -> 
     assert tokenizer.count("leave") == 1
     assert tokenizer.count("Everyone gets twenty-five days.") > 4
     assert embedder.max_tokens == 512
+
+
+def test_bm25_weighs_the_words_a_query_shares_with_a_passage() -> None:
+    encoder = Bm25Encoder()
+    passage, other = encoder.encode_documents(
+        ["Travel claims need form TE-12.", "Parental leave is 16 weeks."]
+    )
+    query = encoder.encode_query("Which form is TE-12?")
+    assert set(query.values) == {1.0}
+    assert set(query.indices) & set(passage.indices)
+    assert not set(query.indices) & set(other.indices)
+    assert encoder.encode_documents([]) == []

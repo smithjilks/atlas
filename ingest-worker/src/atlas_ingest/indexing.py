@@ -1,11 +1,11 @@
-"""Making a parsed document searchable: chunk, embed, store sections, index."""
+"""Making a parsed document searchable: chunk, embed (dense and sparse), store sections, index."""
 
 import logging
 
 from atlas_ingest.chunking import Tokenizer, chunk
-from atlas_ingest.embeddings import Embedder
+from atlas_ingest.embeddings import Embedder, SparseEncoder
 from atlas_ingest.events import DocumentUploaded
-from atlas_ingest.index import ChunkIndex, IndexedDocument
+from atlas_ingest.index import ChunkIndex, ChunkVectors, IndexedDocument
 from atlas_ingest.parsing import ParsedDocument
 from atlas_ingest.sections import SectionStore
 
@@ -20,6 +20,7 @@ class DocumentIndexing:
         self,
         tokenizer: Tokenizer,
         embedder: Embedder,
+        sparse: SparseEncoder,
         sections: SectionStore,
         index: ChunkIndex,
         max_tokens: int = 500,
@@ -27,6 +28,7 @@ class DocumentIndexing:
     ) -> None:
         self._tokenizer = tokenizer
         self._embedder = embedder
+        self._sparse = sparse
         self._sections = sections
         self._index = index
         self._max_tokens = max_tokens
@@ -38,7 +40,15 @@ class DocumentIndexing:
         document = IndexedDocument(
             event.tenant_id, event.document_id, event.content_hash, event.filename
         )
-        vectors = self._embedder.embed_documents([c.embedding_text for c in chunked.chunks])
+        texts = [c.embedding_text for c in chunked.chunks]
+        vectors = [
+            ChunkVectors(dense, sparse)
+            for dense, sparse in zip(
+                self._embedder.embed_documents(texts),
+                self._sparse.encode_documents(texts),
+                strict=True,
+            )
+        ]
         self._sections.replace(document, chunked.sections)
         self._index.replace(document, chunked.chunks, vectors)
         logger.info(

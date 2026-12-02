@@ -8,7 +8,7 @@ import pytest
 from qdrant_client import QdrantClient
 
 from atlas_ingest.config import Settings
-from atlas_ingest.embeddings import SentenceTransformerEmbedder
+from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.index import QdrantChunkIndex
 from atlas_ingest.indexing import DocumentIndexing
@@ -28,7 +28,11 @@ def pipeline(qdrant_url: str, settings: Settings, embedder):  # noqa: F811
     index = QdrantChunkIndex(QdrantClient(url=qdrant_url), f"test_{uuid.uuid4().hex}", 384)
     index.ensure_collection()
     sections = PostgresSectionStore(settings.database_conninfo)
-    yield DocumentIndexing(embedder.tokenizer(), embedder, sections, index), index, sections
+    yield (
+        DocumentIndexing(embedder.tokenizer(), embedder, Bm25Encoder(), sections, index),
+        index,
+        sections,
+    )
     sections.close()
 
 

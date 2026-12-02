@@ -8,6 +8,7 @@ dependencies = [
     "boto3>=1.44",
     "confluent-kafka>=2.16",
     "docling>=2.155",
+    "fastembed>=0.7",
     "psycopg[binary]>=3.3",
     "pydantic-settings>=2.6",
     "qdrant-client>=1.20,<1.21",

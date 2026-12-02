@@ -5,7 +5,7 @@ import uuid
 import pytest
 from qdrant_client import QdrantClient, models
 
-from atlas_ai.retrieval import QdrantRetriever, QueryEmbedder
+from atlas_ai.retrieval import DENSE, QdrantRetriever, QueryEmbedder
 
 MODEL = "BAAI/bge-small-en-v1.5"
 NORTHWIND, CONTOSO = uuid.uuid4(), uuid.uuid4()
@@ -21,7 +21,8 @@ def collection(qdrant_url: str, embedder: QueryEmbedder):
     client = QdrantClient(url=qdrant_url)
     name = f"test_{uuid.uuid4().hex}"
     client.create_collection(
-        name, vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE)
+        name,
+        vectors_config={DENSE: models.VectorParams(size=384, distance=models.Distance.COSINE)},
     )
     chunks = [
         (
@@ -42,7 +43,7 @@ def collection(qdrant_url: str, embedder: QueryEmbedder):
         [
             models.PointStruct(
                 id=str(uuid.uuid4()),
-                vector=[float(x) for x in vector],
+                vector={DENSE: [float(x) for x in vector]},
                 payload={
                     "tenant_id": str(tenant),
                     "document_id": f"{tenant}-{filename}",

@@ -34,9 +34,15 @@ uv run atlas-search --tenant <tenant id> "How many days of leave do we get?"
 2. **Embedding** (`embeddings.py`): `BAAI/bge-small-en-v1.5` on the CPU, 384 dimensions, in
    batches, normalised so cosine similarity is a dot product. The heading path is embedded with
    each chunk.
+   **Sparse vectors** (`Bm25Encoder`): each chunk also gets BM25 term weights from fastembed's
+   `Qdrant/bm25` (words lower-cased, stemmed, stop words dropped, weighted by how often they appear
+   against the chunk's length). Qdrant applies each word's rarity (IDF) at search time. Dense
+   vectors find paraphrases; sparse ones find exact codes, names and numbers that an embedding
+   blurs.
 3. **Parent sections** go to `ingest.sections` in Postgres, so an answer can read the whole
    section around a chunk it found.
-4. **Vectors** go to the Qdrant collection `atlas_chunks`, one for all tenants. `tenant_id` has a
+4. **Vectors** go to the Qdrant collection `atlas_chunks`, one for all tenants, as two named
+   vectors per point: `dense` and `bm25`. `tenant_id` has a
    tenant-partitioned payload index, and every search filters on the tenant and the caller's
    groups (`acl_groups`, `everyone` until documents can be shared more narrowly) inside the vector
    search, so another tenant's chunks are never considered. Each point carries the chunk text,
@@ -44,6 +50,10 @@ uv run atlas-search --tenant <tenant id> "How many days of leave do we get?"
 
 Ids derive from the document, its content hash and the position, so indexing a version again
 overwrites it; a new version's chunks are written before the old version's are removed.
+
+A collection created before sparse vectors existed is refused at startup (`OutdatedCollectionError`)
+rather than half-used. Locally, start over with `make clean && make up` and upload or seed the
+documents again.
 
 ## How it consumes
 

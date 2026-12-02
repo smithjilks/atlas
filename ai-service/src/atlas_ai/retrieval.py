@@ -8,6 +8,9 @@ from uuid import UUID
 from qdrant_client import QdrantClient, models
 
 EVERYONE = "everyone"
+# The worker stores two vectors per chunk under these names.
+DENSE = "dense"
+SPARSE = "bm25"
 # BGE models retrieve better when the question carries this instruction; passages are indexed
 # without it.
 BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
@@ -68,6 +71,7 @@ class QdrantRetriever:
         result = self._client.query_points(
             self._collection,
             query=self._embedder.embed(question),
+            using=DENSE,
             query_filter=models.Filter(
                 must=[
                     models.FieldCondition(

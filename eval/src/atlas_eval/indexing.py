@@ -18,7 +18,12 @@ from qdrant_client import QdrantClient
 
 from atlas_eval import corpus
 from atlas_ingest.chunking import Section
-from atlas_ingest.embeddings import DEFAULT_MODEL, SentenceTransformerEmbedder
+from atlas_ingest.embeddings import (
+    DEFAULT_MODEL,
+    SPARSE_MODEL,
+    Bm25Encoder,
+    SentenceTransformerEmbedder,
+)
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.index import IndexedDocument, QdrantChunkIndex
 from atlas_ingest.indexing import DocumentIndexing
@@ -40,7 +45,7 @@ class _Sections:
 
 
 def corpus_key(sources: Sequence[corpus.Source], max_tokens: int, overlap: float) -> str:
-    digest = hashlib.sha256(f"{DEFAULT_MODEL}|{max_tokens}|{overlap}".encode())
+    digest = hashlib.sha256(f"{DEFAULT_MODEL}|{SPARSE_MODEL}|{max_tokens}|{overlap}".encode())
     for source in sources:
         digest.update(source.filename.encode())
         digest.update(corpus.render(source))
@@ -67,7 +72,7 @@ def build(
     chunk_index = QdrantChunkIndex(client, COLLECTION, embedder.dimension)
     chunk_index.ensure_collection()
     indexing = DocumentIndexing(
-        embedder.tokenizer(), embedder, _Sections(), chunk_index, max_tokens, overlap
+        embedder.tokenizer(), embedder, Bm25Encoder(), _Sections(), chunk_index, max_tokens, overlap
     )
     parser = DoclingParser()
     for source in sources:
