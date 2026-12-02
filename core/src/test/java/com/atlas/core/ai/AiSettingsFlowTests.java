@@ -27,11 +27,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
-@SpringBootTest(properties = "atlas.internal.service-token=" + AiSettingsFlowTests.SERVICE_TOKEN)
+@SpringBootTest(
+        properties = {
+            "atlas.internal.service-token=" + AiSettingsFlowTests.SERVICE_TOKEN,
+            "atlas.internal.worker-token=" + AiSettingsFlowTests.WORKER_TOKEN
+        })
 @AutoConfigureMockMvc
 class AiSettingsFlowTests {
 
     static final String SERVICE_TOKEN = "test-service-token";
+    static final String WORKER_TOKEN = "test-worker-token";
     private static final String PASSWORD = "correct horse battery";
     private static final String KEY = "sk-ant-api03-secret-value-9f3a";
 
@@ -172,6 +177,43 @@ class AiSettingsFlowTests {
         assertThat(access(team.admin().token(), SERVICE_TOKEN)).hasStatus(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    void theWorkerReadsAWorkspacesSettingsByIdWithItsOwnToken() throws Exception {
+        var acme = Team.create(this, "Acme worker");
+        var globex = Team.create(this, "Globex worker");
+        put(acme.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-haiku-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        var granted = workerAccess(acme.tenantId(), WORKER_TOKEN);
+
+        assertThat(granted).hasStatusOk();
+        assertThat(granted.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+        var json = assertThat(granted).bodyJson();
+        json.extractingPath("$.provider").isEqualTo("ANTHROPIC");
+        json.extractingPath("$.model").isEqualTo("claude-haiku-5-5");
+        json.extractingPath("$.apiKey").isEqualTo(KEY);
+        assertThat(workerAccess(globex.tenantId(), WORKER_TOKEN)).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(workerAccess(UUID.randomUUID(), WORKER_TOKEN)).hasStatus(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void theWorkerEndpointNeedsTheWorkerToken() throws Exception {
+        var team = Team.create(this, "Initech worker");
+        put(team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-proj-worker-only"}""");
+
+        assertThat(workerAccess(team.tenantId(), null)).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(workerAccess(team.tenantId(), "wrong")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(workerAccess(team.tenantId(), SERVICE_TOKEN)).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(mvc.get()
+                        .uri("/internal/tenants/{id}/model-access", team.tenantId())
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                "Bearer " + team.admin().token())
+                        .exchange())
+                .hasStatus(HttpStatus.FORBIDDEN);
+    }
+
     // --- fixtures -------------------------------------------------------------------------------
 
     record Person(UUID id, String token) {}
@@ -245,6 +287,14 @@ class AiSettingsFlowTests {
         var request = mvc.get().uri("/internal/model-access").header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
         if (serviceToken != null) {
             request = request.header("X-Atlas-Service-Token", serviceToken);
+        }
+        return request.exchange();
+    }
+
+    private MvcTestResult workerAccess(UUID tenantId, String workerToken) {
+        var request = mvc.get().uri("/internal/tenants/{id}/model-access", tenantId);
+        if (workerToken != null) {
+            request = request.header("X-Atlas-Worker-Token", workerToken);
         }
         return request.exchange();
     }

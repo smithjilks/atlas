@@ -3,9 +3,12 @@ package com.atlas.core.ai.application;
 import com.atlas.core.ai.domain.AiProvider;
 import com.atlas.core.ai.domain.AiSettings;
 import com.atlas.core.ai.domain.AiSettingsRepository;
+import com.atlas.core.shared.Session;
 import com.atlas.core.shared.Sessions;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,7 +58,23 @@ public class AiSettingsService {
     @PreAuthorize("hasAuthority('ASK')")
     @Transactional(readOnly = true)
     public Optional<ModelAccess> access() {
-        var tenantId = Sessions.requireTenant();
+        return decrypted(Sessions.requireTenant());
+    }
+
+    /**
+     * The decrypted settings, for background work in a system session for the tenant (the
+     * ingestion worker extracting a document's entities). Refused in a member's session, which
+     * goes through {@link #access()} and its permission check instead.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ModelAccess> accessForBackgroundWork() {
+        if (!Session.SYSTEM_USER.equals(Sessions.require().userId())) {
+            throw new AccessDeniedException("Background model access is for system sessions only");
+        }
+        return decrypted(Sessions.requireTenant());
+    }
+
+    private Optional<ModelAccess> decrypted(UUID tenantId) {
         return settings.findForTenant(tenantId)
                 .map(s -> new ModelAccess(
                         s.provider(),
