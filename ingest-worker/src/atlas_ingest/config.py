@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # Chunks extracted at once for one document.
     extraction_concurrency: int = 4
     model_timeout_seconds: float = 60.0
+    # Entity names of one type whose embeddings are at least this similar are one entity.
+    entity_similarity: float = 0.94
     # Hosts a workspace's Ollama address may point at (the worker calls that address).
     ollama_allowed_hosts: str = "localhost,127.0.0.1,host.docker.internal,ollama"
 

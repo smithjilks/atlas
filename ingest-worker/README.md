@@ -74,6 +74,13 @@ approve?").
    reads from the vector index. Entities are shared by every document of the tenant that names
    them, which is what lets a question hop from one document to another.
 
+Before writing, entity names are resolved, so documents that name one thing differently still
+meet: names are normalised (lower case, no leading "the", the last word singular, a trailing
+"team" dropped: "The People Team" is "people"), and a name that is still new is compared by
+embedding with the tenant's entities of the same type. At cosine 0.94 or more
+(`entity_similarity`) it joins the existing entity: "human resources portal" joins "HR portal"
+(0.95), while "secondary on-call engineer" stays apart from "primary on-call engineer" (0.93).
+
 Writing a document's part of the graph is one transaction that first removes what an earlier
 version wrote, and entities no chunk mentions any more are deleted. A key or model the provider
 refuses means no graph for that document; rate limits and outages fail the event so it is retried.
@@ -161,6 +168,7 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_CHUNK_OVERLAP`           | `0.15`                  |
 | `ATLAS_INGEST_EXTRACTION_CONCURRENCY`  | `4` (chunks extracted at once) |
 | `ATLAS_INGEST_EXTRACTION_MAX_TOKENS`   | `2048`                  |
+| `ATLAS_INGEST_ENTITY_SIMILARITY`       | `0.94`                  |
 | `ATLAS_INGEST_OLLAMA_ALLOWED_HOSTS`    | `localhost,127.0.0.1,host.docker.internal,ollama` |
 
 `QDRANT_URL` (default `http://localhost:6333`) and the database settings are shared too: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
