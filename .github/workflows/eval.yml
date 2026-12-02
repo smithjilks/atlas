@@ -1,0 +1,119 @@
+# The eval gate: answers the golden set with a real model and fails a PR whose faithfulness falls
+# more than 3 points below main's. It costs money per run, so it runs only when what's measured
+# changes: the prompt, retrieval, citations, how documents are parsed and chunked, or the harness.
+#
+# Runs on main keep their report as the baseline artifact; a PR compares against the latest one.
+# Needs the ANTHROPIC_API_KEY repository secret; without it (or on forks) the gate is skipped.
+name: Eval
+
+on:
+  pull_request:
+    paths: &measured
+      - ai-service/src/atlas_ai/prompting.py
+      - ai-service/src/atlas_ai/answering.py
+      - ai-service/src/atlas_ai/retrieval.py
+      - ai-service/src/atlas_ai/citations.py
+      - ai-service/src/atlas_ai/followups.py
+      - ai-service/src/atlas_ai/models.py
+      - ai-service/src/atlas_ai/config.py
+      - ingest-worker/src/atlas_ingest/parsing.py
+      - ingest-worker/src/atlas_ingest/chunking.py
+      - ingest-worker/src/atlas_ingest/embeddings.py
+      - ingest-worker/src/atlas_ingest/indexing.py
+      - ingest-worker/src/atlas_ingest/index.py
+      - eval/corpus/**
+      - eval/golden/golden.jsonl
+      - eval/src/**
+      - eval/pyproject.toml
+      - .github/workflows/eval.yml
+  push:
+    branches: [master]
+    paths: *measured
+  workflow_dispatch:
+
+concurrency:
+  group: eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    defaults:
+      run:
+        working-directory: eval
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the gate can run
+        id: ready
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Eval skipped: no ANTHROPIC_API_KEY secret (or a fork's PR)."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [ ! -s golden/golden.jsonl ]; then
+            echo "::notice::Eval skipped: the golden set has no reviewed questions yet."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: astral-sh/setup-uv@v10.4.0
+        if: steps.ready.outputs.run == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: eval/uv.lock
+      - uses: actions/cache@v6
+        if: steps.ready.outputs.run == 'true'
+        with:
+          path: ~/.cache/huggingface
+          key: hf-eval-${{ hashFiles('eval/uv.lock') }}
+          restore-keys: hf-eval-
+      - name: Answer and score the golden set
+        if: steps.ready.outputs.run == 'true'
+        run: |
+          uv sync --locked --no-dev
+          uv run atlas-eval run --name head
+      - uses: actions/upload-artifact@v6
+        if: steps.ready.outputs.run == 'true'
+        with:
+          name: eval-report
+          path: eval/reports/head.*
+      - name: Fetch main's latest report
+        id: baseline
+        if: steps.ready.outputs.run == 'true' && github.event_name == 'pull_request'
+        run: |
+          run_id=$(gh run list --workflow eval.yml --branch master --event push --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ] && gh run download "$run_id" --name eval-report --dir baseline; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No report from main yet; showing this PR's scores without a gate."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Compare with main
+        id: compare
+        if: steps.baseline.outputs.found == 'true'
+        run: uv run atlas-eval compare baseline/head.json reports/head.json --output comparison.md
+        continue-on-error: true
+      - name: Post the scores on the PR
+        if: steps.ready.outputs.run == 'true' && github.event_name == 'pull_request'
+        run: |
+          {
+            echo "<!-- atlas-eval -->"
+            if [ -f comparison.md ]; then echo "## Eval gate"; echo; cat comparison.md; echo; fi
+            cat reports/head.md
+          } > comment.md
+          gh pr comment "$PR" --body-file comment.md --edit-last --create-if-none
+      - name: Fail when faithfulness fell
+        if: steps.compare.outcome == 'failure'
+        run: |
+          echo "::error::Faithfulness fell by more than 3 points against main."
+          exit 1
