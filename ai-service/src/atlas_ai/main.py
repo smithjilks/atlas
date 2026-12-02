@@ -217,15 +217,9 @@ def create_app(
 def _build_answering(settings: Settings) -> QuestionAnswering:
     from qdrant_client import QdrantClient
 
-    from atlas_ai.retrieval import QdrantRetriever, QueryEmbedder
+    from atlas_ai.retrieval import build_retriever
 
-    retriever = QdrantRetriever(
-        QdrantClient(url=settings.qdrant_url),
-        settings.qdrant_collection,
-        QueryEmbedder(settings.embedding_model),
-        settings.retrieval_limit,
-        settings.min_score,
-    )
+    retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url))
     return QuestionAnswering(
         CoreModelSettings(settings.core_url, settings.service_token),
         retriever,

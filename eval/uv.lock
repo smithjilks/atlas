@@ -249,6 +249,7 @@ source = { editable = "../ai-service" }
 dependencies = [
     { name = "anthropic" },
     { name = "fastapi" },
+    { name = "fastembed" },
     { name = "httpx2" },
     { name = "openai" },
     { name = "pydantic-settings" },
@@ -264,6 +265,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic", specifier = ">=1" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastembed", specifier = ">=0.7" },
     { name = "httpx2", specifier = ">=2.17" },
     { name = "openai", specifier = ">=2" },
     { name = "pydantic-settings", specifier = ">=2.6" },
