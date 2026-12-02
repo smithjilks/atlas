@@ -76,6 +76,8 @@ atlas:
   internal:
     # Shared with the AI service, which presents it to read a workspace's model settings.
     service-token: ${ATLAS_SERVICE_TOKEN:dev-only-service-token-change-me}
+    # Held by the ingestion worker only; reads any workspace's model settings, so keep it apart.
+    worker-token: ${ATLAS_WORKER_TOKEN:dev-only-worker-token-change-me}
   documents:
     # Where the ingestion worker publishes what became of each document.
     status-topic: ${ATLAS_DOCUMENTS_STATUS_TOPIC:atlas.document.status}

@@ -39,6 +39,10 @@ class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/error")
                         .permitAll()
+                        // The worker acts for no member and so has no bearer token; the controller
+                        // checks its worker token instead.
+                        .requestMatchers(HttpMethod.GET, "/internal/tenants/*/model-access")
+                        .permitAll()
                         .anyRequest()
                         .authenticated())
                 .oauth2ResourceServer(
