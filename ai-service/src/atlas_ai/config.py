@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
     rerank_candidates: int = 20
     reranker_max_length: int = 512
+    # Scoring 20 candidates of mixed length (up to the chunk limit) on 4 CPU threads: 790 ms in
+    # one padded batch, 476 ms in batches of 4.
+    reranker_batch_size: int = 4
     min_relevance: float = 0.0
 
     # Generation.

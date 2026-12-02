@@ -168,16 +168,19 @@ class CrossEncoderReranker:
     more accurate and much slower (a model run per passage), so it re-orders a short list of
     candidates rather than searching everything."""
 
-    def __init__(self, model_name: str, max_length: int = 512) -> None:
+    def __init__(self, model_name: str, max_length: int = 512, batch_size: int = 4) -> None:
         from sentence_transformers import CrossEncoder
 
         self._model = CrossEncoder(model_name, device="cpu", max_length=max_length)
+        # Pairs are sorted by length and run in batches; each batch is padded to its longest pair.
+        # Small batches waste little padding when candidate lengths vary, as real chunks do.
+        self._batch_size = batch_size
 
     def scores(self, question: str, passages: Sequence[Passage]) -> list[float]:
         if not passages:
             return []
         pairs = [(question, _with_headings(p)) for p in passages]
-        logits = self._model.predict(pairs, show_progress_bar=False)
+        logits = self._model.predict(pairs, batch_size=self._batch_size, show_progress_bar=False)
         return [1 / (1 + math.exp(-float(logit))) for logit in logits]
 
 
@@ -231,7 +234,9 @@ def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
         return search
     return RerankingRetriever(
         search,
-        CrossEncoderReranker(settings.reranker_model, settings.reranker_max_length),
+        CrossEncoderReranker(
+            settings.reranker_model, settings.reranker_max_length, settings.reranker_batch_size
+        ),
         settings.retrieval_limit,
         settings.min_relevance,
     )
