@@ -24,6 +24,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       ai-service: ${{ steps.filter.outputs.ai-service }}
       ingest-worker: ${{ steps.filter.outputs.ingest-worker }}
+      eval: ${{ steps.filter.outputs.eval }}
       web: ${{ steps.filter.outputs.web }}
       infra: ${{ steps.filter.outputs.infra }}
       has-gateway: ${{ steps.exists.outputs.gateway }}
@@ -59,6 +60,12 @@ jobs:
               - *shared
               - ingest-worker/**
               - contracts/**
+            # The harness imports both Python services, so their changes are tested here too.
+            eval:
+              - *shared
+              - eval/**
+              - ai-service/**
+              - ingest-worker/**
             web:
               - *shared
               - web/**
@@ -81,6 +88,13 @@ jobs:
     uses: ./.github/workflows/python-service.yml
     with:
       working-directory: ingest-worker
+
+  eval:
+    needs: changes
+    if: needs.changes.outputs.eval == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: eval
 
   gateway:
     needs: changes
@@ -266,7 +280,7 @@ jobs:
   # Single required check for branch protection: passes when every job that ran passed.
   ci-ok:
     if: always()
-    needs: [changes, ai-service, ingest-worker, gateway, core, web, e2e, infra]
+    needs: [changes, ai-service, ingest-worker, eval, gateway, core, web, e2e, infra]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job failed or was cancelled
