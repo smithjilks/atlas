@@ -51,12 +51,14 @@ jobs:
               - *shared
               - core/**
               - infra/postgres/**
+              - contracts/**
             ai-service:
               - *shared
               - ai-service/**
             ingest-worker:
               - *shared
               - ingest-worker/**
+              - contracts/**
             web:
               - *shared
               - web/**
