@@ -165,7 +165,7 @@ jobs:
         run: |
           cp .env.example .env
           docker compose up -d --wait --wait-timeout 240 \
-            postgres redis consul mailpit kafka object-store connect qdrant
+            postgres redis consul mailpit kafka object-store connect qdrant neo4j
           # One-shot setup: the documents bucket and the outbox connector.
           docker compose run --rm --no-deps object-store-init
           docker compose run --rm --no-deps connect-init
