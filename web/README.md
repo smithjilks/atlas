@@ -41,7 +41,7 @@ the AI service and its stand-in model for the Ask tests:
 
 ```bash
 cd ai-service
-uv run python -m tests.fake_model --port 11435 &   # answers like a model, citing [1]
+uv run python -m tests.fake_model --port 11435 --token-delay 0.1 &   # streams like a model, citing [1]
 uv run atlas-ai &
 ```
 
@@ -59,11 +59,24 @@ The Ask test sets its workspace's model to Ollama at `E2E_FAKE_MODEL_URL` (defau
 
 ## Asking questions
 
-`/ask` sends each question through a server action to the gateway, which routes it to the AI
-service. Answers arrive with numbered citations; each `[n]` becomes a chip that opens the cited
-passage. Each workspace brings its own model: admins choose the provider (Anthropic, OpenAI,
-DeepSeek or Ollama), model and API key in `/settings`. Until they do, the Ask page says so, and
-links admins to Settings. Provider logos come from LobeHub's MIT-licensed icon set, copied into
+`/ask` is a conversation with the workspace's documents:
+
+- **Streaming.** The browser posts each question to the `/ask/stream` route handler, which adds
+  the API token from the session cookie (the browser never sees it) and passes the gateway's
+  server-sent events straight through. Text appears as the model writes it; once the final
+  `citations` event arrives, each `[n]` becomes a chip that opens the cited passage.
+- **Stop.** The Stop button aborts the request. The abort travels through the route handler, the
+  gateway and the AI service to the model provider, so the model stops too; a stopped answer
+  isn't saved.
+- **Follow-ups and history.** The first answer starts a conversation (saved in core, visible only
+  to you) and puts its id in the address (`/ask?c=…`), so a refresh reopens it; later questions
+  are asked in the same conversation, and the AI service reads its recent messages to understand
+  them. Past conversations are listed beside the chat (in a sheet on small screens), and can be
+  deleted.
+
+Each workspace brings its own model: admins choose the provider (Anthropic, OpenAI, DeepSeek or
+Ollama), model and API key in `/settings`. Until they do, the Ask page says so, and links admins
+to Settings. Provider logos come from LobeHub's MIT-licensed icon set, copied into
 `components/ai/provider-icons.tsx`.
 
 ## Adding components

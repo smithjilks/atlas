@@ -213,7 +213,8 @@ jobs:
         run: |
           uv sync --locked
           # The stand-in speaks the Ollama (OpenAI-compatible) API; tests set it as a workspace's model.
-          nohup uv run python -m tests.fake_model --port 11435 > ../fake-model.log 2>&1 &
+          # It streams a token every 0.1 s, slow enough for the Stop test to catch an answer midway.
+          nohup uv run python -m tests.fake_model --port 11435 --token-delay 0.1 > ../fake-model.log 2>&1 &
           nohup uv run atlas-ai > ../ai-service.log 2>&1 &
           # Ready when Consul has it as passing, so the gateway can route questions to it.
           for _ in $(seq 1 60); do
