@@ -9,8 +9,10 @@ pnpm install
 pnpm dev        # http://localhost:3000
 ```
 
-The app talks to the API through the gateway, so start the backend first (`make up`, then core
-and gateway). Settings, in `web/.env.local` or the environment:
+`make up` (from the repo root) runs the whole system, this app included, at http://localhost:3000.
+To work on the app with hot reload, stop its container (`docker compose stop web`) and run
+`pnpm dev`; it talks to the API through the gateway. Settings, in `web/.env.local` or the
+environment:
 
 | Variable            | Default                 | Purpose                         |
 | ------------------- | ----------------------- | ------------------------------- |
@@ -36,8 +38,8 @@ and gateway). Settings, in `web/.env.local` or the environment:
 ## End-to-end tests
 
 Playwright drives the app in Chromium against the real backend, and reads invitation emails from
-Mailpit's API. With compose (`make up`), core, the gateway and the ingestion worker running, plus
-the AI service and its stand-in model for the Ask tests:
+Mailpit's API. With the backend running (`make up`, or `make infra` with core, the gateway and the
+ingestion worker on the host), plus the AI service's stand-in model for the Ask tests:
 
 ```bash
 cd ai-service

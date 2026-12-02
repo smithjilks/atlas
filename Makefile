@@ -10,7 +10,7 @@ PY_SERVICES := ai-service ingest-worker eval
 JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
-.PHONY: help env up down clean cdc-setup connector ps logs seed test lint fmt \
+.PHONY: help env up infra down clean cdc-setup connector ps logs seed test lint fmt \
         test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-graph eval-review eval-check \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
@@ -26,14 +26,22 @@ env: .env ## Create .env from .env.example if it doesn't exist
 	cp .env.example .env
 	@echo "Created .env from .env.example; change the secrets before sharing anything."
 
-up: .env ## Start infrastructure and wait until every service is healthy
-	$(COMPOSE) up -d --wait --wait-timeout 180
+# Everything compose runs except the applications built from this repo.
+APPS  := core gateway ai-service ingest-worker web
+INFRA  = $(filter-out $(APPS),$(shell $(COMPOSE) config --services 2>/dev/null))
+
+up: .env ## Build the application images and start everything (first start downloads models)
+	$(COMPOSE) up -d --build --wait --wait-timeout 900
 	@$(COMPOSE) ps
 
-down: ## Stop infrastructure (keeps data volumes)
+infra: .env ## Start only the infrastructure, to run the applications on the host
+	$(COMPOSE) up -d --wait --wait-timeout 180 $(INFRA)
+	@$(COMPOSE) ps
+
+down: ## Stop everything (keeps data volumes)
 	$(COMPOSE) down
 
-clean: ## Stop infrastructure and delete all data volumes
+clean: ## Stop everything and delete all data volumes
 	$(COMPOSE) down -v --remove-orphans
 
 cdc-setup: ## Create the Debezium role and publication in an existing database (new volumes get them on first start)
@@ -45,7 +53,7 @@ connector: ## Show the outbox connector's status in Kafka Connect
 seed: ## Upload the sample documents into two workspaces (needs gateway, core and worker running)
 	python3 infra/seed/seed.py
 
-ps: ## Show infrastructure status
+ps: ## Show container status
 	$(COMPOSE) ps
 
 logs: ## Follow logs; one service with `make logs s=kafka`
