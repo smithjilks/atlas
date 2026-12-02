@@ -16,6 +16,25 @@ def test_the_worker_and_the_ai_service_normalise_names_alike(name: str) -> None:
     assert entities.normalise(name) == ai_graph.normalise(name)
 
 
+def test_a_chunk_split_differently_borrows_the_extractions_of_the_chunks_it_overlaps() -> None:
+    cache = {
+        "a": {"filename": "f.pdf", "text": "Leave is booked in the HR portal.",
+              "entities": [{"name": "HR portal", "type": "SYSTEM"}], "relations": []},
+        "b": {"filename": "f.pdf", "text": "Carry over five days into next year.",
+              "entities": [{"name": "Leave year", "type": "TOPIC"}], "relations": []},
+        "c": {"filename": "other.pdf", "text": "Leave is booked in the HR portal.",
+              "entities": [{"name": "Elsewhere", "type": "TOPIC"}], "relations": []},
+    }  # fmt: skip
+
+    merged = graph.saved_extraction(
+        cache, "f.pdf", "Leave is booked in the HR portal. Carry over five days into next year."
+    )
+
+    assert merged is not None
+    assert {e["name"] for e in merged["entities"]} == {"HR portal", "Leave year"}
+    assert graph.saved_extraction(cache, "f.pdf", "Something unrelated entirely.") is None
+
+
 def test_every_chunk_of_the_corpus_has_a_saved_extraction() -> None:
     client = indexing.build()
     try:
@@ -28,7 +47,7 @@ def test_every_chunk_of_the_corpus_has_a_saved_extraction() -> None:
         f"{filename} chunk {p.payload['chunk_index']}"
         for filename, points in documents.items()
         for p in points
-        if graph.cache_key(graph._text(p)) not in cache
+        if graph.saved_extraction(cache, filename, graph._text(p)) is None
     ]
 
     assert missing == [], "run `make eval-graph` with ANTHROPIC_API_KEY to extract them"

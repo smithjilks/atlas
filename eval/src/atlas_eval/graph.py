@@ -3,7 +3,11 @@
 Extraction costs a model call per chunk, so each chunk's extraction is saved in
 graph/extractions.jsonl, keyed by a hash of the chunk's text, the model and the prompt, and that
 file is committed: the graph is rebuilt from it for free, by anyone, including CI. Only chunks
-whose text changed are sent to the model again (with ANTHROPIC_API_KEY set).
+with nothing saved for them are sent to the model again (with ANTHROPIC_API_KEY set).
+
+Docling's layout output differs a little between machines (model weights, CPU), so the same PDF
+can split into slightly different chunks. A chunk with no exact match borrows the saved
+extractions of the same document whose text it overlaps (see ``saved_extraction``).
 
 Neo4j comes from ATLAS_EVAL_NEO4J_URL when set (compose's, say), or else a throwaway container.
 """
@@ -13,6 +17,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Iterator
@@ -53,6 +58,37 @@ def load_cache(path: Path = EXTRACTIONS) -> dict[str, dict]:
         return {}
     rows = (json.loads(line) for line in path.read_text().splitlines() if line.strip())
     return {row["key"]: row for row in rows}
+
+
+# A saved chunk stands in for another when this share of the smaller one's words is in both.
+OVERLAP = 0.5
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+def saved_extraction(cache: dict[str, dict], filename: str, text: str) -> dict | None:
+    """The saved extraction for this chunk: its own, or else the union of those saved for the
+    overlapping chunks of the same document (another machine chunked it a little differently).
+    None when nothing saved overlaps it."""
+    row = cache.get(cache_key(text))
+    if row is not None:
+        return row
+    words = _words(text)
+    overlapping = [
+        r
+        for r in cache.values()
+        if r["filename"] == filename
+        and words
+        and (saved := _words(r.get("text", "")))
+        and len(words & saved) / min(len(words), len(saved)) >= OVERLAP
+    ]
+    if not overlapping:
+        return None
+    entities = {(e["name"], e["type"]): e for r in overlapping for e in r["entities"]}
+    relations = {json.dumps(x, sort_keys=True): x for r in overlapping for x in r["relations"]}
+    return {"entities": list(entities.values()), "relations": list(relations.values())}
 
 
 def save_cache(rows: dict[str, dict], path: Path = EXTRACTIONS) -> None:
@@ -108,7 +144,7 @@ def extract(client: QdrantClient, meter: UsageMeter | None = None, concurrency: 
         (filename, point)
         for filename, points in documents.items()
         for point in points
-        if cache_key(_text(point)) not in cache
+        if saved_extraction(cache, filename, _text(point)) is None
     ]
     if not missing:
         return 0
@@ -133,6 +169,7 @@ def extract(client: QdrantClient, meter: UsageMeter | None = None, concurrency: 
                 "filename": filename,
                 "chunk": point.payload["chunk_index"],
                 "model": MODEL,
+                "text": _text(point),
                 **chunk.extraction.to_json(),
             }
         save_cache(cache)
@@ -151,7 +188,7 @@ def load(client: QdrantClient, driver: Driver) -> int:
         document = IndexedDocument(indexing.TENANT, indexing.document_id(filename), "", filename)
         chunks = []
         for point in points:
-            row = cache.get(cache_key(_text(point)))
+            row = saved_extraction(cache, filename, _text(point))
             if row is None:
                 raise MissingExtractionsError(f"No saved extraction for a chunk of {filename}")
             chunks.append(GraphChunk(uuid.UUID(str(point.id)), from_json(row)))
