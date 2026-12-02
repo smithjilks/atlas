@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.115",
     "fastembed>=0.7",
     "httpx2>=2.17",
+    "neo4j>=5.28",
     "openai>=2",
     "pydantic-settings>=2.6",
     "pyjwt[crypto]>=2.10",
