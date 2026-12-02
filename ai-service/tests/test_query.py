@@ -45,9 +45,11 @@ class Retriever:
     def __init__(self, passages: list[Passage]) -> None:
         self.passages = passages
         self.tenants: list[UUID] = []
+        self.questions: list[str] = []
 
     def retrieve(self, tenant_id: UUID, question: str) -> list[Passage]:
         self.tenants.append(tenant_id)
+        self.questions.append(question)
         return self.passages
 
 

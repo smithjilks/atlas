@@ -38,8 +38,42 @@ here as `lb://ai-service`):
 A workspace's Ollama address must be on `ATLAS_AI_OLLAMA_ALLOWED_HOSTS`: the service calls that
 address itself, so an open list would let a workspace admin reach any host on its network.
 
-`tests/fake_model.py` stands in for every provider (it speaks both APIs and cites its first
-excerpt); the end-to-end suite points a workspace's Ollama address at it.
+`tests/fake_model.py` stands in for every provider (it speaks both APIs, streamed or not, and
+cites its first excerpt); the end-to-end suite points a workspace's Ollama address at it. Add
+`--token-delay 0.05` to watch an answer stream and try stopping it.
+
+## Streaming and conversations
+
+`POST /api/query/stream` with `{"question": "...", "conversationId": "..."}` (the id is optional)
+answers the same way, as server-sent events:
+
+```text
+event: token
+data: {"text":"Everyone gets "}
+
+event: token
+data: {"text":"25 days [1]."}
+
+event: citations
+data: {"answer":"Everyone gets 25 days [1].","citations":[...],"model":"...","provider":"...",
+       "conversationId":"...","messageId":"..."}
+```
+
+- Everything that can be refused (sign-in, the workspace's model, the conversation, retrieval)
+  happens before the first event, so those problems are ordinary problem+json responses.
+- `citations` is always the last event. A model that fails part-way ends the stream with an
+  `error` event carrying the same problem body instead.
+- **Follow-ups.** With a `conversationId`, the service reads the conversation's last 6 messages
+  from core (`/internal/conversations/{id}/history`) and has the workspace's model rewrite the
+  question to stand on its own ("And contractors?" → "How much annual leave do contractors
+  get?") before retrieval. A first question needs no rewrite and no extra model call.
+- **History.** Each finished turn is saved in core (`/internal/conversations/turns`), which
+  starts a conversation when no id is given; the final event says where. If saving fails, the
+  answer still arrives, with `messageId: null`.
+- **Stopping.** Answers stream from the providers through their async clients. When the asker
+  disconnects, the stream is closed, which closes the request to the provider (so it stops
+  generating), and the turn isn't saved.
+- The time to the first token is logged with every answer.
 
 ## Service discovery
 
@@ -56,6 +90,7 @@ Environment variables (or the repo-root `.env`):
 | -------- | ------- |
 | `ATLAS_AI_PORT` | `8000` |
 | `ATLAS_AI_CORE_URL` | `http://localhost:8081` |
+| `ATLAS_AI_HISTORY_MESSAGES` | `6` |
 | `ATLAS_SERVICE_TOKEN` | development token (shared with core) |
 | `QDRANT_URL` | `http://localhost:6333` |
 | `ATLAS_AI_QDRANT_COLLECTION` | `atlas_chunks` |

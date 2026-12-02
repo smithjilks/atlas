@@ -22,6 +22,17 @@ class Citation:
     pages: tuple[int, ...]
     snippet: str
 
+    def to_json(self) -> dict:
+        """The shape the API returns and core stores."""
+        return {
+            "number": self.number,
+            "documentId": self.document_id,
+            "filename": self.filename,
+            "headingPath": list(self.heading_path),
+            "pages": list(self.pages),
+            "snippet": self.snippet,
+        }
+
 
 @dataclass(frozen=True)
 class CitedAnswer:
