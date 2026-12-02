@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import UUID
 
+from neo4j import Driver
 from qdrant_client import QdrantClient, models
 
 from atlas_ai.config import Settings
@@ -247,10 +248,13 @@ def _with_headings(passage: Passage) -> str:
     return " > ".join(passage.heading_path) + "\n\n" + passage.text
 
 
-def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
+def build_retriever(
+    settings: Settings, client: QdrantClient, graph: Driver | None = None
+) -> Retriever:
     """The retrieval pipeline the settings describe, over ``client``'s collection: a dense or
-    hybrid search, then (with a reranker model) re-ranking of its candidates, then (optionally)
-    each chunk's whole section in its place."""
+    hybrid search, plus (with a Neo4j ``graph`` driver) passages the knowledge graph reaches for
+    questions about relationships, then (with a reranker model) re-ranking of the candidates, then
+    (optionally) each chunk's whole section in its place."""
     reranking = bool(settings.reranker_model)
     search = QdrantRetriever(
         client,
@@ -261,9 +265,21 @@ def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
         sparse=SparseQueryEncoder(settings.sparse_model) if settings.hybrid else None,
     )
     retriever: Retriever = search
+    if graph is not None:
+        from atlas_ai.graph import GraphRetriever, GraphSearch
+        from atlas_ai.routing import GraphAugmentedRetriever, QuestionRouter
+
+        graph_search = GraphSearch(graph, settings.graph_max_mentions)
+        retriever = GraphAugmentedRetriever(
+            search,
+            QuestionRouter(graph_search),
+            GraphRetriever(
+                graph_search, client, settings.qdrant_collection, settings.graph_candidates
+            ),
+        )
     if reranking:
         retriever = RerankingRetriever(
-            search,
+            retriever,
             CrossEncoderReranker(
                 settings.reranker_model, settings.reranker_max_length, settings.reranker_batch_size
             ),

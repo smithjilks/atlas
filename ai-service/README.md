@@ -26,6 +26,16 @@ here as `lb://ai-service`):
      runs both searches, each filtered to the workspace inside the search, and fuses the two
      rankings with reciprocal rank fusion. Dense search finds paraphrases; BM25 finds exact codes,
      names and figures.
+   - **Knowledge graph** (off unless `ATLAS_AI_GRAPH=true` and `NEO4J_URL` are set). A question
+     that names entities in the workspace's graph and asks how they relate ("who signs a
+     contractor's statement of work, and how much can they approve?") is routed to the graph as
+     well: the router matches the question's words against entity names (no model call), and
+     fixed Cypher templates follow the relations from those entities, one hop further, and along
+     paths joining two of them. The chunks reached (up to 10) join the search's candidates; the
+     re-ranker decides which are kept. Simple lookups skip the graph. On the eval corpus this adds
+     nothing yet: hybrid search already returns 98.3% of the passages the 30 multi-hop questions
+     need, the graph returns the same, and p95 retrieval on them rises from 235 to 402 ms, so it
+     is off by default.
    - **Re-ranking.** The top 20 candidates go through a cross-encoder
      (`cross-encoder/ms-marco-MiniLM-L6-v2`), which reads the question and each passage together:
      more accurate than comparing two vectors, too slow to run on everything. The best 6 are kept.
@@ -112,6 +122,9 @@ Environment variables (or the repo-root `.env`):
 | `ATLAS_AI_RERANK_CANDIDATES` / `ATLAS_AI_RERANKER_BATCH_SIZE` | `20` / `4` |
 | `ATLAS_AI_RERANKER_MAX_LENGTH` / `ATLAS_AI_MIN_RELEVANCE` | `512` / `0` |
 | `ATLAS_AI_EXPAND_SECTIONS` | `true` |
+| `ATLAS_AI_GRAPH` / `NEO4J_URL` | `false` / empty (both needed for the graph) |
+| `ATLAS_AI_GRAPH_CANDIDATES` / `ATLAS_AI_GRAPH_MAX_MENTIONS` | `10` / `12` (entities in more chunks are hubs) |
+| `NEO4J_USER` / `NEO4J_PASSWORD` | `neo4j` / empty |
 | `ATLAS_AI_MAX_ANSWER_TOKENS` | `2048` |
 | `ATLAS_AI_OLLAMA_ALLOWED_HOSTS` | `localhost,127.0.0.1,host.docker.internal,ollama` |
 | `ATLAS_AI_CONSUL_ENABLED` | `true` |
