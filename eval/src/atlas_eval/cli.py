@@ -4,6 +4,7 @@ atlas-eval check                     # validate candidates and the golden set
 atlas-eval generate --per-section 2  # draft more candidates (needs ANTHROPIC_API_KEY)
 atlas-eval review                    # accept, edit or reject candidates
 atlas-eval run [--sample 30]         # answer and score the golden set; writes eval/reports/
+atlas-eval retrieval [--set hybrid=false]  # retrieval only, no model calls: free
 atlas-eval compare BASE.json HEAD.json [--max-drop 3]
 """
 
@@ -43,6 +44,15 @@ def main(argv: list[str] | None = None) -> int:
         "--judge-model", default=os.environ.get("ATLAS_EVAL_JUDGE_MODEL", "claude-haiku-5-5")
     )
     run.add_argument("--concurrency", type=int, default=4)
+    ret = commands.add_parser("retrieval", help="measure retrieval alone (no model calls)")
+    ret.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="SETTING=VALUE",
+        help="override an AI-service retrieval setting, e.g. hybrid=false",
+    )
+    ret.add_argument("--json", type=Path, help="also write the summary here")
     cmp = commands.add_parser("compare", help="compare a report with a baseline")
     cmp.add_argument("base", type=Path)
     cmp.add_argument("head", type=Path)
@@ -71,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         case "run":
             return _run(args)
+        case "retrieval":
+            return _retrieval(args)
         case "compare":
             from atlas_eval import report
 
@@ -139,6 +151,50 @@ def _run(args) -> int:
     print(report.markdown(result))
     print(f"Wrote {json_path} and {md_path}")
     return 0
+
+
+def _retrieval(args) -> int:
+    import json
+
+    from atlas_eval import indexing
+    from atlas_eval import retrieval as bench
+    from atlas_eval.runner import RETRIEVAL_SETTINGS, retrieval_settings, retriever_for
+
+    overrides = dict(_setting(item) for item in args.set)
+    pairs = golden.load(golden.GOLDEN)
+    client = indexing.build()
+    try:
+        retriever = retriever_for(client, overrides)
+        retriever.retrieve(indexing.TENANT, "warm-up")  # load the models before timing
+        outcomes = bench.measure(pairs, retriever, indexing.TENANT)
+    finally:
+        client.close()
+    settings = retrieval_settings(overrides)
+    summary = {
+        "settings": {k: getattr(settings, k) for k in RETRIEVAL_SETTINGS},
+        "questions": len(outcomes),
+        **bench.summarise(outcomes),
+        "by_kind": bench.by_kind(outcomes),
+    }
+    print(json.dumps(summary, indent=2))
+    if args.json:
+        args.json.write_text(json.dumps(summary, indent=2) + "\n")
+    return 0
+
+
+def _setting(item: str) -> tuple[str, object]:
+    key, _, raw = item.partition("=")
+    value: object = raw
+    if raw.lower() in ("true", "false"):
+        value = raw.lower() == "true"
+    else:
+        for kind in (int, float):
+            try:
+                value = kind(raw)
+                break
+            except ValueError:
+                pass
+    return key, value
 
 
 def _commit() -> str:
