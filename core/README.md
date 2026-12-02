@@ -41,4 +41,18 @@ self-hosted Ollama), the model and the workspace's API key at `PUT /api/ai-setti
   member's token and `ATLAS_SERVICE_TOKEN`. The gateway routes only `/api/**`, so this path can't be
   reached through it.
 
+## Conversations
+
+Questions and answers are kept as conversations so members can reopen them and ask follow-ups.
+
+- Each conversation belongs to one member in one workspace. Row-level security checks both the
+  tenant and the user, so not even a workspace admin can read another member's conversations; to
+  everyone else they don't exist (404).
+- The web app lists, reopens and deletes them at `/api/conversations`.
+- The AI service, sending the member's token and `ATLAS_SERVICE_TOKEN`, reads a conversation's
+  recent messages at `GET /internal/conversations/{id}/history` (to rewrite a follow-up into a
+  standalone question) and saves each finished turn at `POST /internal/conversations/turns`, which
+  starts a conversation, titled after its first question, when no id is given.
+- Citations are stored as the AI service sent them (a JSON array) and returned unchanged.
+
 Generated with Spring Initializr.
