@@ -2,14 +2,68 @@
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _shared(name: str) -> AliasChoices:
+    """A setting other services share, readable bare or with this service's prefix."""
+    return AliasChoices(f"ATLAS_AI_{name}", name)
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ATLAS_AI_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="ATLAS_AI_",
+        env_file=("../.env", ".env"),
+        extra="ignore",
+        populate_by_name=True,
+    )
 
     service_name: str = "ai-service"
     environment: str = "local"
+    log_level: str = "INFO"
+    port: int = Field(8000, validation_alias=AliasChoices("ATLAS_AI_PORT", "AI_SERVICE_PORT"))
+
+    # Core: verifies callers (its published keys) and holds each workspace's model settings.
+    core_url: str = Field("http://localhost:8081", validation_alias=_shared("CORE_URL"))
+    auth_issuer: str = Field("atlas", validation_alias=_shared("ATLAS_AUTH_ISSUER"))
+    service_token: str = Field(
+        "dev-only-service-token-change-me", validation_alias=_shared("ATLAS_SERVICE_TOKEN")
+    )
+
+    # Retrieval, matching how the ingestion worker indexed the chunks.
+    qdrant_url: str = Field("http://localhost:6333", validation_alias=_shared("QDRANT_URL"))
+    qdrant_collection: str = "atlas_chunks"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    retrieval_limit: int = 6
+    # Chunks scoring below this are left out; an empty result means "not in the documents".
+    min_score: float = 0.35
+
+    # Generation.
+    max_answer_tokens: int = 2048
+    model_timeout_seconds: float = 60.0
+    # Hosts a workspace's Ollama address may point at. The AI service calls that address, so an
+    # open list would let a workspace admin reach any host on the service's network.
+    ollama_allowed_hosts: str = "localhost,127.0.0.1,host.docker.internal,ollama"
+
+    # Service discovery: register with Consul so the gateway can route to lb://ai-service.
+    consul_enabled: bool = True
+    consul_host: str = Field("localhost", validation_alias=_shared("CONSUL_HOST"))
+    consul_port: int = Field(8500, validation_alias=_shared("CONSUL_PORT"))
+    # The address other services, and Consul's health check, reach this instance at. Unset, it is
+    # this machine's outbound address (like Spring Cloud Consul), since Consul runs in Docker.
+    advertise_host: str | None = None
+    instance_id: str | None = None
+
+    @property
+    def jwks_url(self) -> str:
+        return f"{self.core_url}/.well-known/jwks.json"
+
+    @property
+    def allowed_ollama_hosts(self) -> frozenset[str]:
+        return frozenset(
+            h.strip().lower() for h in self.ollama_allowed_hosts.split(",") if h.strip()
+        )
 
 
 @lru_cache

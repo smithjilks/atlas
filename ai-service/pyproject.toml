@@ -5,10 +5,20 @@ description = "Atlas AI service: retrieval, generation and agents."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "anthropic>=1",
     "fastapi>=0.115",
+    "httpx2>=2.17",
+    "openai>=2",
     "pydantic-settings>=2.6",
+    "pyjwt[crypto]>=2.10",
+    "qdrant-client>=1.20,<1.21",
+    "sentence-transformers>=6.3",
+    "torch>=2.15",
     "uvicorn[standard]>=0.32",
 ]
+
+[project.scripts]
+atlas-ai = "atlas_ai.main:run"
 
 [dependency-groups]
 dev = [
@@ -16,6 +26,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "testcontainers>=4.15",
 ]
 
 [build-system]
@@ -28,3 +39,13 @@ packages = ["src/atlas_ai"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+
+# The embedding model runs on CPU, so take PyTorch from its CPU-only index: the default wheels
+# bundle CUDA and are several gigabytes larger.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
