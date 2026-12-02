@@ -37,3 +37,19 @@ export function formatBytes(bytes: number) {
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
 }
+
+/** "just now", "5 min ago", "3 hours ago", "yesterday", then "1 Dec 2026". */
+export function formatRelative(iso: string, now = Date.now()) {
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000)
+  if (minutes < 1) {
+    return "just now"
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`
+  }
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) {
+    return hours === 1 ? "1 hour ago" : `${hours} hours ago`
+  }
+  return hours < 48 ? "yesterday" : formatDate(iso)
+}

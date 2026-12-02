@@ -1,86 +1,165 @@
 "use client"
 
-import { ArrowUp, CircleAlert, Loader2, Settings } from "lucide-react"
+import { ArrowUp, CircleAlert, Loader2, Settings, Square } from "lucide-react"
 import Link from "next/link"
-import { useEffect, useRef, useState, useTransition } from "react"
+import { useRouter } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 
-import { ask, type AskProblem } from "@/app/(app)/ask/actions"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  describeProblem,
+  problemCode,
+  SETTINGS_PROBLEMS,
+} from "@/lib/ai/problems"
+import { readServerSentEvents } from "@/lib/ai/sse"
+import type { Turn } from "@/lib/ai/turns"
 import type { QueryAnswer } from "@/lib/api/types"
 
 import { AnswerText } from "./answer-text"
 import { CitationList } from "./citation-chip"
 import { ProviderLogo } from "./provider-logo"
 
-type Turn =
-  | { id: number; question: string; status: "pending" }
-  | { id: number; question: string; status: "answered"; answer: QueryAnswer }
-  | {
-      id: number
-      question: string
-      status: "failed"
-      problem: AskProblem
-      message: string
-    }
-
-/** Problems only an admin can fix in Settings. */
-const SETTINGS_PROBLEMS: AskProblem[] = [
-  "not_configured",
-  "key_rejected",
-  "model_not_found",
-]
+type FinalEvent = QueryAnswer & {
+  conversationId: string | null
+  messageId: string | null
+}
 
 /**
- * Questions and cited answers, for this visit only: nothing is stored, and each question is
- * answered on its own from the workspace's documents.
+ * A conversation: answers stream in as the model writes them, each [n] becomes a chip once the
+ * answer is complete, and follow-ups are asked in the same conversation. Stop ends the answer
+ * (and the model's work); a stopped answer isn't kept.
  */
 export function Chat({
   workspaceName,
   canManageSettings,
   configured,
+  conversationId: initialConversationId,
+  initialTurns,
 }: {
   workspaceName: string
   canManageSettings: boolean
   configured: boolean
+  conversationId: string | null
+  initialTurns: Turn[]
 }) {
-  const [turns, setTurns] = useState<Turn[]>([])
+  const router = useRouter()
+  const [turns, setTurns] = useState<Turn[]>(initialTurns)
   const [draft, setDraft] = useState("")
-  const [pending, startTransition] = useTransition()
+  const [streaming, setStreaming] = useState(false)
+  const conversationId = useRef(initialConversationId)
+  const controller = useRef<AbortController | null>(null)
   const nextId = useRef(0)
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" })
+    end.current?.scrollIntoView({ block: "end" })
   }, [turns])
 
-  function submit() {
+  // Leaving the page stops an answer still being written.
+  useEffect(() => () => controller.current?.abort(), [])
+
+  function update(id: string, turn: Turn) {
+    setTurns((all) => all.map((t) => (t.id === id ? turn : t)))
+  }
+
+  async function submit() {
     const question = draft.trim()
-    if (!question || pending) {
+    if (!question || streaming) {
       return
     }
-    const id = nextId.current++
-    setTurns((all) => [...all, { id, question, status: "pending" }])
+    const id = `new-${nextId.current++}`
+    setTurns((all) => [...all, { id, question, status: "streaming", text: "" }])
     setDraft("")
-    startTransition(async () => {
-      const result = await ask(question)
-      setTurns((all) =>
-        all.map((turn) =>
-          turn.id !== id
-            ? turn
-            : result.ok
-              ? { id, question, status: "answered", answer: result.answer }
-              : {
-                  id,
-                  question,
-                  status: "failed",
-                  problem: result.problem,
-                  message: result.message,
-                }
-        )
-      )
-    })
+    setStreaming(true)
+    const abort = new AbortController()
+    controller.current = abort
+    let text = ""
+    try {
+      const response = await fetch("/ask/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          conversationId: conversationId.current ?? undefined,
+        }),
+        signal: abort.signal,
+      })
+      if (response.redirected) {
+        // The session ended; the proxy sent this request to sign-in.
+        window.location.assign(response.url)
+        return
+      }
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => ({}))
+        update(id, {
+          id,
+          question,
+          status: "failed",
+          ...describeProblem(
+            response.status,
+            problemCode(body.type),
+            body.detail
+          ),
+        })
+        return
+      }
+      for await (const { event, data } of readServerSentEvents(response.body)) {
+        if (event === "token") {
+          text += (data as { text: string }).text
+          update(id, { id, question, status: "streaming", text })
+        } else if (event === "citations") {
+          const final = data as FinalEvent
+          update(id, { id, question, status: "answered", answer: final })
+          if (final.conversationId && !conversationId.current) {
+            conversationId.current = final.conversationId
+            // Keep the conversation in the address so a refresh reopens it, and list it.
+            window.history.replaceState(
+              null,
+              "",
+              `/ask?c=${final.conversationId}`
+            )
+            router.refresh()
+          }
+          return
+        } else if (event === "error") {
+          const problem = data as {
+            type?: string
+            status?: number
+            detail?: string
+          }
+          update(id, {
+            id,
+            question,
+            status: "failed",
+            ...describeProblem(
+              problem.status ?? 502,
+              problemCode(problem.type),
+              problem.detail
+            ),
+          })
+          return
+        }
+      }
+      // The stream ended without its citations event.
+      update(id, {
+        id,
+        question,
+        status: "failed",
+        ...describeProblem(502),
+      })
+    } catch (error) {
+      if (abort.signal.aborted) {
+        update(id, { id, question, status: "stopped", text })
+      } else {
+        update(id, { id, question, status: "failed", ...describeProblem(503) })
+        console.error(error)
+      }
+    } finally {
+      controller.current = null
+      setStreaming(false)
+    }
   }
 
   return (
@@ -96,7 +175,7 @@ export function Chat({
         {turns.length === 0 && (
           <li className="py-12 text-center text-muted-foreground">
             Ask anything about {workspaceName}&apos;s documents. Answers cite
-            the passages they come from.
+            the passages they come from, and you can ask follow-up questions.
           </li>
         )}
         {turns.map((turn) => (
@@ -104,25 +183,7 @@ export function Chat({
             <p className="max-w-[85%] self-end rounded-lg bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">
               {turn.question}
             </p>
-            {turn.status === "pending" && (
-              <p className="flex items-center gap-2 text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-                Reading the documents…
-              </p>
-            )}
-            {turn.status === "answered" && <Answer answer={turn.answer} />}
-            {turn.status === "failed" &&
-              (SETTINGS_PROBLEMS.includes(turn.problem) ? (
-                <NeedsModel
-                  canManageSettings={canManageSettings}
-                  message={turn.message}
-                />
-              ) : (
-                <Alert variant="destructive" role="alert">
-                  <CircleAlert aria-hidden />
-                  <AlertDescription>{turn.message}</AlertDescription>
-                </Alert>
-              ))}
+            <TurnAnswer turn={turn} canManageSettings={canManageSettings} />
           </li>
         ))}
       </ol>
@@ -132,12 +193,16 @@ export function Chat({
         className="sticky bottom-0 flex items-end gap-2 bg-muted pt-2 pb-4"
         onSubmit={(event) => {
           event.preventDefault()
-          submit()
+          void submit()
         }}
       >
         <Textarea
           aria-label="Your question"
-          placeholder="Ask a question about your documents"
+          placeholder={
+            turns.length > 0
+              ? "Ask a follow-up question"
+              : "Ask a question about your documents"
+          }
           value={draft}
           maxLength={2000}
           rows={2}
@@ -151,26 +216,90 @@ export function Chat({
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault()
-              submit()
+              void submit()
             }
           }}
         />
-        <Button
-          type="submit"
-          size="icon"
-          className="size-12"
-          disabled={pending || !draft.trim()}
-          aria-label="Ask"
-        >
-          {pending ? (
-            <Loader2 className="animate-spin" aria-hidden />
-          ) : (
+        {streaming ? (
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="size-12"
+            aria-label="Stop answering"
+            onClick={() => controller.current?.abort()}
+          >
+            <Square className="fill-current" aria-hidden />
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            size="icon"
+            className="size-12"
+            disabled={!draft.trim()}
+            aria-label="Ask"
+          >
             <ArrowUp aria-hidden />
-          )}
-        </Button>
+          </Button>
+        )}
       </form>
     </div>
   )
+}
+
+function TurnAnswer({
+  turn,
+  canManageSettings,
+}: {
+  turn: Turn
+  canManageSettings: boolean
+}) {
+  switch (turn.status) {
+    case "streaming":
+      return turn.text ? (
+        <div className="rounded-lg border bg-card p-4" aria-busy="true">
+          <p className="leading-7 whitespace-pre-wrap">
+            {turn.text}
+            <span
+              className="ml-0.5 inline-block h-4 w-2 animate-pulse bg-primary align-middle"
+              aria-hidden
+            />
+          </p>
+        </div>
+      ) : (
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Reading the documents…
+        </p>
+      )
+    case "stopped":
+      return (
+        <div className="flex flex-col gap-2 rounded-lg border border-dashed bg-card p-4">
+          {turn.text && (
+            <p className="leading-7 whitespace-pre-wrap text-muted-foreground">
+              {turn.text}
+            </p>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Stopped. This answer isn&apos;t saved.
+          </p>
+        </div>
+      )
+    case "answered":
+      return <Answer answer={turn.answer} />
+    case "failed":
+      return SETTINGS_PROBLEMS.includes(turn.problem) ? (
+        <NeedsModel
+          canManageSettings={canManageSettings}
+          message={turn.message}
+        />
+      ) : (
+        <Alert variant="destructive" role="alert">
+          <CircleAlert aria-hidden />
+          <AlertDescription>{turn.message}</AlertDescription>
+        </Alert>
+      )
+  }
 }
 
 function Answer({ answer }: { answer: QueryAnswer }) {

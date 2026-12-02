@@ -103,3 +103,25 @@ export type QueryAnswer = {
   model: string | null
   provider: AiProvider | null
 }
+
+export type ConversationSummary = {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type ConversationMessage = {
+  id: string
+  role: "USER" | "ASSISTANT"
+  content: string
+  /** The sources an answer cites; null for questions. */
+  citations: Citation[] | null
+  model: string | null
+  provider: AiProvider | null
+  createdAt: string
+}
+
+export type Conversation = ConversationSummary & {
+  messages: ConversationMessage[]
+}
