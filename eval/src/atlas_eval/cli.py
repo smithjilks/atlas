@@ -1,0 +1,143 @@
+"""atlas-eval: build and review the golden set, run the evaluation, compare with a baseline.
+
+atlas-eval check                     # validate candidates and the golden set
+atlas-eval generate --per-section 2  # draft more candidates (needs ANTHROPIC_API_KEY)
+atlas-eval review                    # accept, edit or reject candidates
+atlas-eval run [--limit 20]          # answer and score the golden set; writes eval/reports/
+atlas-eval compare BASE.json HEAD.json [--max-drop 3]
+"""
+
+import argparse
+import datetime as dt
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from atlas_eval import corpus, golden, review
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="atlas-eval", description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check", help="validate candidates and the golden set")
+    gen = commands.add_parser("generate", help="draft candidates with a model")
+    gen.add_argument("--per-section", type=int, default=2)
+    gen.add_argument(
+        "--model", default=os.environ.get("ATLAS_EVAL_JUDGE_MODEL", "claude-sonnet-5-5")
+    )
+    gen.add_argument("--only", nargs="*", help="corpus file names to draft from")
+    rev = commands.add_parser("review", help="review candidates by hand")
+    rev.add_argument("--all", action="store_true", help="include already reviewed pairs")
+    run = commands.add_parser("run", help="answer and score the golden set")
+    run.add_argument("--limit", type=int, help="only the first N questions (a quick check)")
+    run.add_argument("--name", help="report file name (default: time and commit)")
+    run.add_argument(
+        "--answer-model", default=os.environ.get("ATLAS_EVAL_ANSWER_MODEL", "claude-haiku-5-5")
+    )
+    run.add_argument(
+        "--judge-model", default=os.environ.get("ATLAS_EVAL_JUDGE_MODEL", "claude-sonnet-5-5")
+    )
+    run.add_argument("--concurrency", type=int, default=4)
+    cmp = commands.add_parser("compare", help="compare a report with a baseline")
+    cmp.add_argument("base", type=Path)
+    cmp.add_argument("head", type=Path)
+    cmp.add_argument("--max-drop", type=float, default=3.0)
+    cmp.add_argument("--output", type=Path, help="also write the table here")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    for noisy in (
+        "httpx",
+        "httpx2",
+        "docling",
+        "RapidOCR",
+        "sentence_transformers",
+        "huggingface_hub",
+    ):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    match args.command:
+        case "check":
+            return _check()
+        case "generate":
+            return _generate(args)
+        case "review":
+            review.run(everything=args.all)
+            return 0
+        case "run":
+            return _run(args)
+        case "compare":
+            from atlas_eval import report
+
+            comparison = report.compare(
+                report.read(args.base), report.read(args.head), args.max_drop
+            )
+            print(comparison.table)
+            if args.output:
+                args.output.write_text(comparison.table + "\n")
+            return 1 if comparison.failed else 0
+    return 2
+
+
+def _check() -> int:
+    candidates, accepted = golden.load(golden.CANDIDATES), golden.load(golden.GOLDEN)
+    found = golden.problems(candidates)
+    if {p.id for p in accepted} != {p.id for p in golden.accepted(candidates)}:
+        found.append("golden.jsonl doesn't match the accepted candidates; run the review again")
+    for problem in found:
+        print(problem, file=sys.stderr)
+    by_status = {
+        s: sum(p.status == s for p in candidates) for s in ("accepted", "rejected", "candidate")
+    }
+    print(f"{len(candidates)} candidates: {by_status}; {len(corpus.load())} corpus documents")
+    return 1 if found else 0
+
+
+def _generate(args) -> int:
+    from anthropic import Anthropic
+
+    existing = golden.load(golden.CANDIDATES)
+    sources = [s for s in corpus.load() if not args.only or s.filename in args.only]
+    from atlas_eval.generate import generate
+
+    drafted = generate(Anthropic(), args.model, sources, existing, args.per_section)
+    golden.save(golden.CANDIDATES, [*existing, *drafted])
+    print(f"Drafted {len(drafted)} candidates; review them with `atlas-eval review`.")
+    return 0
+
+
+def _run(args) -> int:
+    from atlas_eval import report
+    from atlas_eval.runner import RunConfig, run
+
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        print("Set ANTHROPIC_API_KEY to run the evaluation.", file=sys.stderr)
+        return 2
+    pairs = golden.load(golden.GOLDEN)
+    if not pairs:
+        print("The golden set is empty: review candidates first.", file=sys.stderr)
+        return 2
+    pairs = pairs[: args.limit] if args.limit else pairs
+    config = RunConfig(key, args.answer_model, args.judge_model, concurrency=args.concurrency)
+    result = report.summarise(run(pairs, config))
+    name = args.name or f"{dt.datetime.now(dt.UTC):%Y%m%d-%H%M%S}-{_commit()}"
+    json_path, md_path = report.write(result, name)
+    print(report.markdown(result))
+    print(f"Wrote {json_path} and {md_path}")
+    return 0
+
+
+def _commit() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "local"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

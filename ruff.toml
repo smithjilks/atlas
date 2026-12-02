@@ -6,4 +6,4 @@ target-version = "py313"
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "N", "RUF", "PT"]
 
 [lint.isort]
-known-first-party = ["atlas_ai", "atlas_ingest"]
+known-first-party = ["atlas_ai", "atlas_eval", "atlas_ingest"]
