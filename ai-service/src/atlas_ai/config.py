@@ -41,6 +41,8 @@ class Settings(BaseSettings):
 
     # Generation.
     max_answer_tokens: int = 2048
+    # Recent messages used to rewrite a follow-up into a standalone question.
+    history_messages: int = 6
     model_timeout_seconds: float = 60.0
     # Hosts a workspace's Ollama address may point at. The AI service calls that address, so an
     # open list would let a workspace admin reach any host on the service's network.

@@ -1,16 +1,22 @@
-"""The query use case: who is asking → their workspace's model → retrieve → prompt → generate →
-citations."""
+"""The query use case: who is asking → their workspace's model → (history → standalone question)
+→ retrieve → prompt → generate → citations → save the turn."""
 
+import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
+
+from starlette.concurrency import run_in_threadpool
 
 from atlas_ai.auth import Caller
 from atlas_ai.citations import Citation, cite
-from atlas_ai.model_access import ModelSettings
-from atlas_ai.models import Message, ModelFactory
+from atlas_ai.conversations import Conversations, Turn
+from atlas_ai.followups import standalone_question
+from atlas_ai.model_access import ModelAccess, ModelSettings
+from atlas_ai.models import ChatModel, Completion, Message, ModelFactory, TextDelta
 from atlas_ai.prompting import SYSTEM_PROMPT, user_message
-from atlas_ai.retrieval import Retriever
+from atlas_ai.retrieval import Passage, Retriever
 
 logger = logging.getLogger(__name__)
 
@@ -25,36 +31,172 @@ class Answer:
     provider: str | None
 
 
+@dataclass(frozen=True)
+class PreparedQuestion:
+    """Everything decided before the answer starts streaming, so problems with the workspace's
+    model, the conversation or retrieval are ordinary errors rather than a broken stream."""
+
+    caller: Caller
+    question: str
+    standalone: str
+    conversation_id: str | None
+    access: ModelAccess
+    model: ChatModel
+    passages: list[Passage]
+    started: float
+    retrieval_ms: float
+
+
+@dataclass(frozen=True)
+class Token:
+    text: str
+
+
+@dataclass(frozen=True)
+class Finished:
+    """The last event: the cited answer and where it was saved (None when saving failed)."""
+
+    answer: Answer
+    conversation_id: str | None
+    message_id: str | None
+
+
 class QuestionAnswering:
-    def __init__(self, settings: ModelSettings, retriever: Retriever, models: ModelFactory) -> None:
+    def __init__(
+        self,
+        settings: ModelSettings,
+        retriever: Retriever,
+        models: ModelFactory,
+        conversations: Conversations | None = None,
+    ) -> None:
         self._settings = settings
         self._retriever = retriever
         self._models = models
+        self._conversations = conversations
 
     def answer(self, caller: Caller, question: str) -> Answer:
+        """One question on its own, answered in full."""
+        prepared = self.prepare(caller, question)
+        if not prepared.passages:
+            return Answer(NOTHING_FOUND, [], None, prepared.access.provider.value)
+        generating = time.perf_counter()
+        completion = prepared.model.complete(
+            SYSTEM_PROMPT, [Message("user", user_message(question, prepared.passages))]
+        )
+        answer = self._cited(prepared, completion)
+        self._log(prepared, completion, answer, generating, first_token_ms=None)
+        return answer
+
+    def prepare(
+        self, caller: Caller, question: str, conversation_id: str | None = None
+    ) -> PreparedQuestion:
+        started = time.perf_counter()
         # Settings first: a workspace without a model learns that before anything else runs.
         access = self._settings.for_caller(caller.token)
-        started = time.perf_counter()
-        passages = self._retriever.retrieve(caller.tenant_id, question)
-        retrieved = time.perf_counter()
-        if not passages:
-            return Answer(NOTHING_FOUND, [], None, access.provider.value)
         model = self._models.for_workspace(access)
-        completion = model.complete(
-            SYSTEM_PROMPT, [Message("user", user_message(question, passages))]
+        standalone = question
+        if conversation_id and self._conversations:
+            history = self._conversations.history(caller.token, conversation_id)
+            standalone = standalone_question(model, history, question)
+        retrieving = time.perf_counter()
+        passages = self._retriever.retrieve(caller.tenant_id, standalone)
+        return PreparedQuestion(
+            caller,
+            question,
+            standalone,
+            conversation_id,
+            access,
+            model,
+            passages,
+            started,
+            (time.perf_counter() - retrieving) * 1000,
         )
-        cited = cite(completion.text, passages)
+
+    async def stream(self, prepared: PreparedQuestion) -> AsyncIterator[Token | Finished]:
+        """Yields the answer's text as it is generated, then Finished with the citations once the
+        turn is saved. If the asker goes away, the model request is closed and nothing is saved."""
+        generating = time.perf_counter()
+        first_token_ms: float | None = None
+        if not prepared.passages:
+            first_token_ms = (time.perf_counter() - prepared.started) * 1000
+            yield Token(NOTHING_FOUND)
+            answer = Answer(NOTHING_FOUND, [], None, prepared.access.provider.value)
+            completion = None
+        else:
+            completion = None
+            messages = [Message("user", user_message(prepared.standalone, prepared.passages))]
+            events = prepared.model.stream(SYSTEM_PROMPT, messages)
+            try:
+                async for event in events:
+                    if isinstance(event, TextDelta):
+                        if first_token_ms is None:
+                            first_token_ms = (time.perf_counter() - prepared.started) * 1000
+                            logger.info("First token after %.0f ms", first_token_ms)
+                        yield Token(event.text)
+                    elif isinstance(event, Completion):
+                        completion = event
+            except (asyncio.CancelledError, GeneratorExit):
+                logger.info("Stopped by the asker after %.0f ms; not saved", _ms(prepared.started))
+                raise
+            finally:
+                await events.aclose()
+            answer = self._cited(prepared, completion)
+        conversation_id, message_id = await self._save(prepared, answer)
+        if completion is not None:
+            self._log(prepared, completion, answer, generating, first_token_ms)
+        yield Finished(answer, conversation_id, message_id)
+
+    def _cited(self, prepared: PreparedQuestion, completion: Completion) -> Answer:
+        cited = cite(completion.text, prepared.passages)
+        return Answer(cited.text, cited.citations, completion.model, prepared.access.provider.value)
+
+    async def _save(
+        self, prepared: PreparedQuestion, answer: Answer
+    ) -> tuple[str | None, str | None]:
+        if self._conversations is None:
+            return None, None
+        turn = Turn(
+            prepared.conversation_id,
+            prepared.question,
+            answer.text,
+            [c.to_json() for c in answer.citations],
+            answer.model,
+            answer.provider,
+        )
+        try:
+            recorded = await run_in_threadpool(
+                self._conversations.record, prepared.caller.token, turn
+            )
+        except Exception:
+            # The member still gets the answer; only reopening it later is lost.
+            logger.exception("Couldn't save the turn for tenant %s", prepared.caller.tenant_id)
+            return prepared.conversation_id, None
+        return recorded.conversation_id, recorded.answer_id
+
+    def _log(
+        self,
+        prepared: PreparedQuestion,
+        completion: Completion,
+        answer: Answer,
+        generating: float,
+        first_token_ms: float | None,
+    ) -> None:
         logger.info(
             "Answered for tenant %s with %s %s: %d passages, %d cited, retrieval %.0f ms, "
-            "generation %.0f ms, tokens in %s out %s",
-            caller.tenant_id,
-            access.provider.value,
+            "first token %s, generation %.0f ms, tokens in %s out %s%s",
+            prepared.caller.tenant_id,
+            prepared.access.provider.value,
             completion.model,
-            len(passages),
-            len(cited.citations),
-            (retrieved - started) * 1000,
-            (time.perf_counter() - retrieved) * 1000,
+            len(prepared.passages),
+            len(answer.citations),
+            prepared.retrieval_ms,
+            "n/a" if first_token_ms is None else f"{first_token_ms:.0f} ms",
+            _ms(generating),
             completion.input_tokens,
             completion.output_tokens,
+            "" if prepared.standalone == prepared.question else ", follow-up rewritten",
         )
-        return Answer(cited.text, cited.citations, completion.model, access.provider.value)
+
+
+def _ms(since: float) -> float:
+    return (time.perf_counter() - since) * 1000
