@@ -20,12 +20,16 @@ import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from qdrant_client import QdrantClient
 
 from atlas_ai.answering import QuestionAnswering
 from atlas_ai.auth import Caller
+from atlas_ai.config import Settings
 from atlas_ai.model_access import ModelAccess, Provider
 from atlas_ai.models import Completion, ModelFactory
-from atlas_ai.retrieval import Passage, QdrantRetriever, QueryEmbedder
+from atlas_ai.retrieval import Passage, Retriever, build_retriever
 from atlas_eval import indexing
 from atlas_eval.golden import Pair
 from atlas_eval.judge import Judge
@@ -45,8 +49,9 @@ class RunConfig:
     provider: Provider = Provider.ANTHROPIC
     base_url: str | None = None
     judge_model: str = "claude-haiku-5-5"
-    retrieval_limit: int = 6
-    min_score: float = 0.35
+    # Overrides of the AI service's retrieval settings (hybrid, retrieval_limit, ...); the rest
+    # are the service's defaults, so the eval measures what the service runs.
+    retrieval: dict[str, Any] = field(default_factory=dict)
     max_answer_tokens: int = 2048
     concurrency: int = 4
 
@@ -75,10 +80,29 @@ class _StaticSettings:
         return self._access
 
 
+# The settings that decide what's retrieved, recorded in each report.
+RETRIEVAL_SETTINGS = (
+    "embedding_model",
+    "hybrid",
+    "sparse_model",
+    "retrieval_limit",
+    "min_score",
+)
+
+
+def retrieval_settings(overrides: dict[str, Any] | None = None) -> Settings:
+    return Settings(qdrant_collection=indexing.COLLECTION, **(overrides or {}))
+
+
+def retriever_for(client: QdrantClient, overrides: dict[str, Any] | None = None) -> Retriever:
+    """The service's retrieval pipeline over the eval's local index."""
+    return build_retriever(retrieval_settings(overrides), client)
+
+
 class _RecordingRetriever:
     """Keeps what was retrieved for each question, for the context metrics."""
 
-    def __init__(self, inner: QdrantRetriever) -> None:
+    def __init__(self, inner: Retriever) -> None:
         self._inner = inner
         self._lock = threading.Lock()
         self.passages: dict[str, list[Passage]] = {}
@@ -111,15 +135,7 @@ class _MeteredFactory:
 
 def answer_all(pairs: Sequence[Pair], config: RunConfig, meter: UsageMeter) -> list[Result]:
     client = indexing.build()
-    retriever = _RecordingRetriever(
-        QdrantRetriever(
-            client,
-            indexing.COLLECTION,
-            QueryEmbedder(EMBEDDING_MODEL),
-            config.retrieval_limit,
-            config.min_score,
-        )
-    )
+    retriever = _RecordingRetriever(retriever_for(client, config.retrieval))
     access = ModelAccess(config.provider, config.answer_model, config.base_url, config.api_key)
     answering = QuestionAnswering(
         _StaticSettings(access),
@@ -256,11 +272,15 @@ def run(pairs: Sequence[Pair], config: RunConfig) -> dict:
     asyncio.run(score_all(results, config, meter))
     for result in results:
         result.__dict__.pop("_contexts", None)
+    settings = retrieval_settings(config.retrieval)
     return {
         "config": {
-            k: str(v) if isinstance(v, Provider) else v
-            for k, v in asdict(config).items()
-            if k != "api_key"
+            **{
+                k: str(v) if isinstance(v, Provider) else v
+                for k, v in asdict(config).items()
+                if k not in ("api_key", "retrieval")
+            },
+            "retrieval": {k: getattr(settings, k) for k in RETRIEVAL_SETTINGS},
         },
         "questions": len(results),
         "seconds": round(time.perf_counter() - started),

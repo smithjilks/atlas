@@ -35,8 +35,12 @@ class Settings(BaseSettings):
     qdrant_url: str = Field("http://localhost:6333", validation_alias=_shared("QDRANT_URL"))
     qdrant_collection: str = "atlas_chunks"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # Hybrid search adds BM25 term weights (sparse_model) to the dense search and fuses the two.
+    hybrid: bool = True
+    sparse_model: str = "Qdrant/bm25"
     retrieval_limit: int = 6
-    # Chunks scoring below this are left out; an empty result means "not in the documents".
+    # Chunks less similar than this (dense cosine) are left out of the dense search; with hybrid
+    # search off, an empty result means "not in the documents".
     min_score: float = 0.35
 
     # Generation.

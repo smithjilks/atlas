@@ -147,7 +147,8 @@ def compare(base: dict, head: dict, max_drop: float = 3.0) -> Comparison:
 
 
 def _incomparable(base: dict, head: dict) -> str | None:
-    for key in ("answer_model", "judge_model", "retrieval_limit"):
+    # Retrieval settings may differ: they're what a retrieval change is measured by.
+    for key in ("answer_model", "judge_model"):
         if base["config"].get(key) != head["config"].get(key):
             return f"{key} is {base['config'].get(key)} on main, {head['config'].get(key)} here"
     if sorted(r["id"] for r in base["results"]) != sorted(r["id"] for r in head["results"]):
