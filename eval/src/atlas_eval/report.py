@@ -109,10 +109,20 @@ def _worst(report: dict, n: int = 5) -> list[str]:
 class Comparison:
     table: str
     failed: bool
+    comparable: bool = True
 
 
 def compare(base: dict, head: dict, max_drop: float = 3.0) -> Comparison:
-    """A table of head against base; failed when faithfulness fell by more than max_drop."""
+    """A table of head against base; failed when faithfulness fell by more than max_drop. Runs that
+    asked different questions or used different models can't be compared, so nothing is gated."""
+    if (reason := _incomparable(base, head)) is not None:
+        return Comparison(
+            f"**Not gated: main's baseline can't be compared with this run ({reason}).** "
+            "If this PR changes the questions or models on purpose, refresh `eval/baseline.json` "
+            "with `make eval-baseline` in the same PR.",
+            failed=False,
+            comparable=False,
+        )
     b, h = base["scores"], head["scores"]
     lines = ["| Metric | main | this PR | Change |", "|---|---:|---:|---:|"]
     failed = False
@@ -134,6 +144,15 @@ def compare(base: dict, head: dict, max_drop: float = 3.0) -> Comparison:
         else f"Faithfulness is within {max_drop:g} points of main."
     )
     return Comparison("\n".join([*lines, "", verdict]), failed)
+
+
+def _incomparable(base: dict, head: dict) -> str | None:
+    for key in ("answer_model", "judge_model", "retrieval_limit"):
+        if base["config"].get(key) != head["config"].get(key):
+            return f"{key} is {base['config'].get(key)} on main, {head['config'].get(key)} here"
+    if sorted(r["id"] for r in base["results"]) != sorted(r["id"] for r in head["results"]):
+        return "they scored different questions"
+    return None
 
 
 def write(report: dict, name: str, directory: Path = REPORTS_DIR) -> tuple[Path, Path]:

@@ -95,5 +95,25 @@ def accepted(pairs: Iterable[Pair]) -> list[Pair]:
     return [p for p in pairs if p.status == "accepted"]
 
 
+def sample(pairs: Iterable[Pair], size: int) -> list[Pair]:
+    """size pairs spread evenly over the kinds, the same ones every time: a cheap run that still
+    covers tables, reasoning, near-misses and questions the documents can't answer."""
+    by_kind: dict[str, list[Pair]] = {}
+    for pair in pairs:
+        by_kind.setdefault(pair.kind, []).append(pair)
+    queues = [iter(group) for group in by_kind.values()]
+    chosen: list[Pair] = []
+    while queues and len(chosen) < size:
+        for queue in list(queues):
+            if len(chosen) == size:
+                break
+            pair = next(queue, None)
+            if pair is None:
+                queues.remove(queue)
+            else:
+                chosen.append(pair)
+    return chosen
+
+
 def reviewed(pair: Pair, status: Status, note: str | None = None, **changes: str) -> Pair:
     return replace(pair, status=status, note=note or pair.note, **changes)

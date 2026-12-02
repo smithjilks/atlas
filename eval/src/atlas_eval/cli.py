@@ -3,7 +3,7 @@
 atlas-eval check                     # validate candidates and the golden set
 atlas-eval generate --per-section 2  # draft more candidates (needs ANTHROPIC_API_KEY)
 atlas-eval review                    # accept, edit or reject candidates
-atlas-eval run [--limit 20]          # answer and score the golden set; writes eval/reports/
+atlas-eval run [--sample 30]         # answer and score the golden set; writes eval/reports/
 atlas-eval compare BASE.json HEAD.json [--max-drop 3]
 """
 
@@ -31,13 +31,16 @@ def main(argv: list[str] | None = None) -> int:
     rev = commands.add_parser("review", help="review candidates by hand")
     rev.add_argument("--all", action="store_true", help="include already reviewed pairs")
     run = commands.add_parser("run", help="answer and score the golden set")
-    run.add_argument("--limit", type=int, help="only the first N questions (a quick check)")
+    size = run.add_mutually_exclusive_group()
+    size.add_argument("--limit", type=int, help="only the first N questions (a quick check)")
+    size.add_argument("--sample", type=int, help="N questions spread evenly over the kinds")
     run.add_argument("--name", help="report file name (default: time and commit)")
     run.add_argument(
         "--answer-model", default=os.environ.get("ATLAS_EVAL_ANSWER_MODEL", "claude-haiku-5-5")
     )
+    # Haiku judges by default to keep runs cheap; pass Sonnet for a closer look.
     run.add_argument(
-        "--judge-model", default=os.environ.get("ATLAS_EVAL_JUDGE_MODEL", "claude-sonnet-5-5")
+        "--judge-model", default=os.environ.get("ATLAS_EVAL_JUDGE_MODEL", "claude-haiku-5-5")
     )
     run.add_argument("--concurrency", type=int, default=4)
     cmp = commands.add_parser("compare", help="compare a report with a baseline")
@@ -120,7 +123,10 @@ def _run(args) -> int:
     if not pairs:
         print("The golden set is empty: review candidates first.", file=sys.stderr)
         return 2
-    pairs = pairs[: args.limit] if args.limit else pairs
+    if args.sample:
+        pairs = golden.sample(pairs, args.sample)
+    elif args.limit:
+        pairs = pairs[: args.limit]
     config = RunConfig(
         key,
         answer_model=args.answer_model,
