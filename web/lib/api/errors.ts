@@ -3,7 +3,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    /** Machine-readable reason some errors carry, e.g. LAST_ADMIN or NO_TENANT. */
+    /** Machine-readable reason some errors carry, e.g. LAST_ADMIN, NO_TENANT or ai_not_configured. */
     readonly reason?: string
   ) {
     super(message)
@@ -17,9 +17,11 @@ export class ApiError extends Error {
       const body = (await response.json()) as {
         detail?: string
         reason?: string
+        type?: string
       }
       detail = body.detail
-      reason = body.reason
+      // core sends a reason; the AI service names the problem in its type, urn:atlas:problem:<code>.
+      reason = body.reason ?? body.type?.match(/^urn:atlas:problem:(.+)$/)?.[1]
     } catch {
       // Not JSON (e.g. a proxy error page); fall back to the status text.
     }

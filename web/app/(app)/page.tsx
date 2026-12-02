@@ -38,11 +38,14 @@ export default async function HomePage() {
                 Ask your documents
               </CardTitle>
               <CardDescription>
-                Upload your team&apos;s documents now; questions answered from
-                them, with citations, arrive with search.
+                Ask a question and get an answer from your team&apos;s
+                documents, citing the passages it comes from.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex gap-2">
+              <Button asChild>
+                <Link href="/ask">Ask a question</Link>
+              </Button>
               <Button asChild variant="outline">
                 <Link href="/documents">
                   {can(session, "DOCUMENTS_WRITE")

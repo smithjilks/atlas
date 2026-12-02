@@ -141,7 +141,8 @@ jobs:
     if: >-
       needs.changes.outputs.has-web == 'true' && (needs.changes.outputs.web == 'true' ||
       needs.changes.outputs.core == 'true' || needs.changes.outputs.gateway == 'true' ||
-      needs.changes.outputs.ingest-worker == 'true' || needs.changes.outputs.infra == 'true')
+      needs.changes.outputs.ingest-worker == 'true' || needs.changes.outputs.ai-service == 'true' ||
+      needs.changes.outputs.infra == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -181,7 +182,9 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-          cache-dependency-glob: ingest-worker/uv.lock
+          cache-dependency-glob: |
+            ingest-worker/uv.lock
+            ai-service/uv.lock
       - uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
@@ -205,6 +208,19 @@ jobs:
             sleep 2
           done
           echo "the worker did not start" && cat ../worker.log && exit 1
+      - name: Start the AI service and a stand-in model
+        working-directory: ai-service
+        run: |
+          uv sync --locked
+          # The stand-in speaks the Ollama (OpenAI-compatible) API; tests set it as a workspace's model.
+          nohup uv run python -m tests.fake_model --port 11435 > ../fake-model.log 2>&1 &
+          nohup uv run atlas-ai > ../ai-service.log 2>&1 &
+          # Ready when Consul has it as passing, so the gateway can route questions to it.
+          for _ in $(seq 1 60); do
+            curl -s 'localhost:8500/v1/health/service/ai-service?passing=true' | grep -q '"ai-service"' && exit 0
+            sleep 2
+          done
+          echo "the AI service did not become healthy" && cat ../ai-service.log && exit 1
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
@@ -233,6 +249,8 @@ jobs:
             core.log
             gateway.log
             worker.log
+            ai-service.log
+            fake-model.log
           retention-days: 7
 
   infra:
