@@ -4,6 +4,7 @@ import {
   FileText,
   House,
   Mail,
+  MessageSquareText,
   Settings,
   Users,
   type LucideIcon,
@@ -44,6 +45,7 @@ export function AppSidebar({
 
   const main: NavItem[] = [
     { href: "/", label: "Home", icon: House },
+    { href: "/ask", label: "Ask", icon: MessageSquareText },
     { href: "/documents", label: "Documents", icon: FileText },
   ]
   const team: NavItem[] = [

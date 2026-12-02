@@ -36,7 +36,14 @@ and gateway). Settings, in `web/.env.local` or the environment:
 ## End-to-end tests
 
 Playwright drives the app in Chromium against the real backend, and reads invitation emails from
-Mailpit's API. With compose (`make up`), core and the gateway running:
+Mailpit's API. With compose (`make up`), core, the gateway and the ingestion worker running, plus
+the AI service and its stand-in model for the Ask tests:
+
+```bash
+cd ai-service
+uv run python -m tests.fake_model --port 11435 &   # answers like a model, citing [1]
+uv run atlas-ai &
+```
 
 ```bash
 pnpm exec playwright install chromium   # once
@@ -46,6 +53,18 @@ pnpm test:e2e                           # starts pnpm dev, or reuses one on port
 Tests sign up fresh accounts with unique emails, so they run in parallel and against a database
 that already has data. CI runs the same suite (the `e2e` job) and uploads the report and service
 logs when it fails.
+
+The Ask test sets its workspace's model to Ollama at `E2E_FAKE_MODEL_URL` (default
+`http://localhost:11435`), so no real provider or API key is needed.
+
+## Asking questions
+
+`/ask` sends each question through a server action to the gateway, which routes it to the AI
+service. Answers arrive with numbered citations; each `[n]` becomes a chip that opens the cited
+passage. Each workspace brings its own model: admins choose the provider (Anthropic, OpenAI,
+DeepSeek or Ollama), model and API key in `/settings`. Until they do, the Ask page says so, and
+links admins to Settings. Provider logos come from LobeHub's MIT-licensed icon set, copied into
+`components/ai/provider-icons.tsx`.
 
 ## Adding components
 
