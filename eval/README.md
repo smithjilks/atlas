@@ -75,6 +75,16 @@ same model answers and judges, so self-preference isn't designed out: judging wi
 it, at a price. Fluent but unsupported answers are what faithfulness catches; the judge checks
 correctness.
 
+## Retrieval on its own
+
+`make eval-retrieval` (`atlas-eval retrieval`) runs every golden question through the AI service's
+retrieval and nothing else: no model calls, so it's free and takes about a minute. It reports hit
+rate and MRR for the expected document, **quote recall** (a passage holding the reference quote
+was returned, overall and in the top 1 and top 3), how often nothing comes back for unanswerable
+and answerable questions, and p50/p95 latency. Override any of the service's retrieval settings to
+compare: `make eval-retrieval s="hybrid=false"`, or
+`uv run atlas-eval retrieval --set rerank_candidates=50 --json out.json`.
+
 ## Reports
 
 `make eval` scores a fixed sample of 30 questions spread evenly over the five kinds (the same
