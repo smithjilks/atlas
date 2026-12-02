@@ -40,3 +40,49 @@ def test_a_sample_spreads_over_the_kinds_and_is_stable() -> None:
     assert len(chosen) == 7
     assert golden.sample(pairs, 7) == chosen
     assert len(golden.sample(pairs, 100)) == 15
+
+
+def test_the_multi_hop_questions_are_anchored_in_two_places() -> None:
+    pairs = golden.load(golden.MULTI_HOP)
+
+    assert len(pairs) == 30
+    assert golden.problems(pairs) == []
+    assert all(p.kind == "multi-hop" and len(p.evidence) >= 2 for p in pairs)
+    assert all((p.source, p.quote) == tuple(p.evidence[0].values()) for p in pairs)
+
+
+def test_multi_hop_evidence_is_checked_too() -> None:
+    sources = [
+        corpus.Source("a", "A", "html", "Department heads sign statements of work."),
+        corpus.Source("b", "B", "html", "Department heads approve up to 50,000 euros."),
+    ]
+    pairs = [
+        golden.Pair(
+            "m-1",
+            "How much can a statement's signer approve?",
+            "50,000 euros",
+            "multi-hop",
+            "a.html",
+            "sign statements of work",
+            evidence=(
+                {"source": "a.html", "quote": "sign statements of work"},
+                {"source": "b.html", "quote": "approve up to 60,000 euros"},
+            ),
+        ),
+        golden.Pair("m-2", "One hop?", "x", "multi-hop", "a.html", "sign statements of work"),
+    ]
+
+    assert golden.problems(pairs, sources) == [
+        "m-1: evidence 2: quote not found in b.html",
+        "m-2: a multi-hop question needs two pieces of evidence",
+    ]
+
+
+def test_saving_keeps_the_main_sets_lines_unchanged(tmp_path) -> None:
+    path = tmp_path / "pairs.jsonl"
+    pair = golden.Pair("a", "q", "r", "fact", "leave.html", "quote")
+
+    golden.save(path, [pair])
+
+    assert "evidence" not in path.read_text()
+    assert golden.load(path) == [pair]
