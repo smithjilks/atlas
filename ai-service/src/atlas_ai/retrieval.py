@@ -7,8 +7,9 @@ reciprocal rank fusion (RRF): a chunk scores by its rank in each list, 1 / (k + 
 list's raw scores, which aren't comparable, have to be.
 """
 
+import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import UUID
 
@@ -155,13 +156,82 @@ def _passage(score: float, payload: dict) -> Passage:
     )
 
 
+class Reranker(Protocol):
+    def scores(self, question: str, passages: Sequence[Passage]) -> list[float]:
+        """How relevant each passage is to the question, in order, from 0 to 1."""
+        ...
+
+
+class CrossEncoderReranker:
+    """A cross-encoder reads the question and a passage together, so it can weigh how each word
+    bears on the other; the embedding search compared two vectors made separately. That makes it
+    more accurate and much slower (a model run per passage), so it re-orders a short list of
+    candidates rather than searching everything."""
+
+    def __init__(self, model_name: str, max_length: int = 512) -> None:
+        from sentence_transformers import CrossEncoder
+
+        self._model = CrossEncoder(model_name, device="cpu", max_length=max_length)
+
+    def scores(self, question: str, passages: Sequence[Passage]) -> list[float]:
+        if not passages:
+            return []
+        pairs = [(question, _with_headings(p)) for p in passages]
+        logits = self._model.predict(pairs, show_progress_bar=False)
+        return [1 / (1 + math.exp(-float(logit))) for logit in logits]
+
+
+class RerankingRetriever:
+    """Takes ``inner``'s candidates, re-orders them by the reranker's scores and keeps the best
+    ``limit``. Passages below ``min_relevance`` are dropped, so an empty result means nothing
+    relevant was found."""
+
+    def __init__(
+        self, inner: Retriever, reranker: Reranker, limit: int = 6, min_relevance: float = 0.0
+    ) -> None:
+        self._inner = inner
+        self._reranker = reranker
+        self._limit = limit
+        self._min_relevance = min_relevance
+
+    def retrieve(self, tenant_id: UUID, question: str) -> list[Passage]:
+        candidates = self._inner.retrieve(tenant_id, question)
+        scored = sorted(
+            zip(self._reranker.scores(question, candidates), candidates, strict=True),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        return [
+            replace(passage, score=score)
+            for score, passage in scored[: self._limit]
+            if score >= self._min_relevance
+        ]
+
+
+def _with_headings(passage: Passage) -> str:
+    """The passage as it was embedded: its heading path, then its text."""
+    if not passage.heading_path:
+        return passage.text
+    return " > ".join(passage.heading_path) + "\n\n" + passage.text
+
+
 def build_retriever(settings: Settings, client: QdrantClient) -> Retriever:
-    """The retrieval pipeline the settings describe, over ``client``'s collection."""
-    return QdrantRetriever(
+    """The retrieval pipeline the settings describe, over ``client``'s collection: a dense or
+    hybrid search, then (with a reranker model) re-ranking of its candidates."""
+    reranking = bool(settings.reranker_model)
+    search = QdrantRetriever(
         client,
         settings.qdrant_collection,
         QueryEmbedder(settings.embedding_model),
-        settings.retrieval_limit,
+        settings.rerank_candidates if reranking else settings.retrieval_limit,
         settings.min_score,
         sparse=SparseQueryEncoder(settings.sparse_model) if settings.hybrid else None,
+    )
+    if not reranking:
+        return search
+    return RerankingRetriever(
+        search,
+        CrossEncoderReranker(settings.reranker_model, settings.reranker_max_length),
+        settings.retrieval_limit,
+        settings.min_relevance,
     )

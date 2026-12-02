@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     # Chunks less similar than this (dense cosine) are left out of the dense search; with hybrid
     # search off, an empty result means "not in the documents".
     min_score: float = 0.35
+    # Re-ranking: the search returns rerank_candidates chunks, a cross-encoder scores each against
+    # the question (reading at most reranker_max_length tokens of the pair), and the best
+    # retrieval_limit are kept. Chunks scoring below min_relevance (0-1) are dropped. An empty
+    # reranker_model turns re-ranking off. On the golden set, 20 candidates rank as well as 50 in
+    # half the time, and any min_relevance that empties unanswerable questions also drops
+    # answerable ones, so the answering model is left to say "I don't know".
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    rerank_candidates: int = 20
+    reranker_max_length: int = 512
+    min_relevance: float = 0.0
 
     # Generation.
     max_answer_tokens: int = 2048
