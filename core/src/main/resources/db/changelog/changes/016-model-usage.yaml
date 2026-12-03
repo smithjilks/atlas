@@ -1,0 +1,65 @@
+# One row per answer the AI service gives: which model (or the cache) answered, its tokens, an
+# estimated cost and how long it took. Admins see totals per day and per model; only the AI
+# service writes, in a system session for the workspace.
+databaseChangeLog:
+  - changeSet:
+      id: 016-model-usage
+      author: atlas
+      changes:
+        - createTable:
+            tableName: model_usage
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: model_usage_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column: { name: user_id, type: uuid }
+              - column: { name: feature, type: varchar(16), constraints: { nullable: false } }
+              # main, fast, fallback or cache.
+              - column: { name: route, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: provider, type: varchar(16) }
+              - column: { name: model, type: varchar(100) }
+              - column: { name: input_tokens, type: int, constraints: { nullable: false } }
+              - column: { name: output_tokens, type: int, constraints: { nullable: false } }
+              # Null when the model's price isn't known (a custom or local model).
+              - column: { name: cost_usd, type: "numeric(12,6)" }
+              - column: { name: latency_ms, type: int, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: model_usage_user_fk
+            baseTableName: model_usage
+            baseColumnNames: user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - createIndex:
+            indexName: model_usage_recent_idx
+            tableName: model_usage
+            columns:
+              - column: { name: tenant_id }
+              - column: { name: created_at, descending: true }
+        - sql:
+            sql: >-
+              alter table model_usage add constraint model_usage_feature_valid
+                check (feature in ('ask', 'assistant'));
+              alter table model_usage add constraint model_usage_route_valid
+                check (route in ('main', 'fast', 'fallback', 'cache'));
+      rollback:
+        - dropTable: { tableName: model_usage }
+
+  - changeSet:
+      id: 016-model-usage-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table model_usage enable row level security;
+              create policy model_usage_tenant on model_usage for all
+                using (tenant_id = app_current_tenant())
+                with check (tenant_id = app_current_tenant());
+      rollback:
+        - sql:
+            sql: >-
+              drop policy model_usage_tenant on model_usage;
+              alter table model_usage disable row level security;

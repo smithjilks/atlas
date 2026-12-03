@@ -72,6 +72,44 @@ public class AiSettingsService {
         });
     }
 
+    /** Sets the fast model for simple questions; a blank name removes it. */
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public AiSettings setFastModel(String fastModel) {
+        var current = existing();
+        current.setFastModel(fastModel, Sessions.require().userId(), clock.instant());
+        return settings.save(current);
+    }
+
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public AiSettings setFallback(AiProvider provider, String model, String baseUrl, String apiKey) {
+        var tenantId = Sessions.requireTenant();
+        var current = existing();
+        current.setFallback(
+                provider,
+                model,
+                baseUrl,
+                apiKey,
+                plaintext -> cipher.encrypt(tenantId, plaintext),
+                Sessions.require().userId(),
+                clock.instant());
+        return settings.save(current);
+    }
+
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public AiSettings clearFallback() {
+        var current = existing();
+        current.clearFallback(Sessions.require().userId(), clock.instant());
+        return settings.save(current);
+    }
+
+    private AiSettings existing() {
+        return settings.findForTenant(Sessions.requireTenant())
+                .orElseThrow(() -> new IllegalArgumentException("Choose the workspace's AI model first"));
+    }
+
     @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
     @Transactional
     public void clear() {
@@ -104,7 +142,20 @@ public class AiSettingsService {
                         s.provider(),
                         s.model(),
                         s.baseUrl(),
-                        s.apiKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.apiKeyCiphertext()),
-                        s.searchKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.searchKeyCiphertext())));
+                        decrypt(tenantId, s.apiKeyCiphertext()),
+                        decrypt(tenantId, s.searchKeyCiphertext()),
+                        s.fastModel(),
+                        s.fallbackProvider() == null
+                                ? null
+                                : new ModelAccess.Fallback(
+                                        s.fallbackProvider(),
+                                        s.fallbackModel(),
+                                        s.fallbackBaseUrl(),
+                                        decrypt(tenantId, s.fallbackKeyCiphertext())),
+                        null));
+    }
+
+    private String decrypt(UUID tenantId, byte[] ciphertext) {
+        return ciphertext == null ? null : cipher.decrypt(tenantId, ciphertext);
     }
 }

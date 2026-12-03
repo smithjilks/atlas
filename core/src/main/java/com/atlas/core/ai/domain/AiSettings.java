@@ -50,6 +50,26 @@ public class AiSettings {
     @Column(name = "search_key_hint")
     private String searchKeyHint;
 
+    /** A cheaper model on the same provider and key, for simple questions; null when none. */
+    @Column(name = "fast_model")
+    private String fastModel;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fallback_provider")
+    private AiProvider fallbackProvider;
+
+    @Column(name = "fallback_model")
+    private String fallbackModel;
+
+    @Column(name = "fallback_base_url")
+    private String fallbackBaseUrl;
+
+    @Column(name = "fallback_key_ciphertext")
+    private byte[] fallbackKeyCiphertext;
+
+    @Column(name = "fallback_key_hint")
+    private String fallbackKeyHint;
+
     @Column(name = "updated_by")
     private UUID updatedBy;
 
@@ -80,26 +100,98 @@ public class AiSettings {
             throw new IllegalArgumentException("Choose a provider");
         }
         var keepsKey = provider == this.provider && apiKeyCiphertext != null;
-        var newKey = apiKey == null || apiKey.isBlank() ? null : apiKey.strip();
-        if (provider.needsApiKey() && newKey == null && !keepsKey) {
-            throw new IllegalArgumentException("Enter an API key for " + displayName(provider));
-        }
-        if (newKey != null
-                && (newKey.length() > MAX_KEY_LENGTH || newKey.chars().anyMatch(Character::isWhitespace))) {
-            throw new IllegalArgumentException("That doesn't look like an API key");
-        }
+        var newKey = newKey(provider, apiKey, keepsKey);
         this.model = validModel(model);
+        if (provider != this.provider || this.model.equals(fastModel)) {
+            // The fast model belongs to the provider; a new provider needs one of its own.
+            this.fastModel = null;
+        }
         this.baseUrl = provider.takesBaseUrl() ? validBaseUrl(baseUrl) : null;
         if (!provider.needsApiKey()) {
             this.apiKeyCiphertext = null;
             this.apiKeyHint = null;
         } else if (newKey != null) {
             this.apiKeyCiphertext = encrypter.encrypt(newKey);
-            this.apiKeyHint = newKey.substring(Math.max(0, newKey.length() - HINT_LENGTH));
+            this.apiKeyHint = hint(newKey);
         }
         this.provider = provider;
         this.updatedBy = by;
         this.updatedAt = now;
+    }
+
+    /** Sets (or, with a blank name, removes) the fast model, used for simple questions. */
+    public void setFastModel(String fastModel, UUID by, Instant now) {
+        if (fastModel == null || fastModel.isBlank()) {
+            this.fastModel = null;
+        } else {
+            var name = validModel(fastModel);
+            if (name.equals(model)) {
+                throw new IllegalArgumentException("Choose a different model from the main one");
+            }
+            this.fastModel = name;
+        }
+        this.updatedBy = by;
+        this.updatedAt = now;
+    }
+
+    /**
+     * Sets the fallback provider, used only when the main one is down or rate limited. Like the
+     * main settings, a stored key is kept when the provider stays the same and no new key is given.
+     */
+    public void setFallback(
+            AiProvider provider,
+            String model,
+            String baseUrl,
+            String apiKey,
+            Encrypter encrypter,
+            UUID by,
+            Instant now) {
+        if (provider == null) {
+            throw new IllegalArgumentException("Choose a provider");
+        }
+        var name = validModel(model);
+        if (provider == this.provider && name.equals(this.model)) {
+            throw new IllegalArgumentException("Choose a different provider or model from the main one");
+        }
+        var keepsKey = provider == fallbackProvider && fallbackKeyCiphertext != null;
+        var newKey = newKey(provider, apiKey, keepsKey);
+        this.fallbackModel = name;
+        this.fallbackBaseUrl = provider.takesBaseUrl() ? validBaseUrl(baseUrl) : null;
+        if (!provider.needsApiKey()) {
+            this.fallbackKeyCiphertext = null;
+            this.fallbackKeyHint = null;
+        } else if (newKey != null) {
+            this.fallbackKeyCiphertext = encrypter.encrypt(newKey);
+            this.fallbackKeyHint = hint(newKey);
+        }
+        this.fallbackProvider = provider;
+        this.updatedBy = by;
+        this.updatedAt = now;
+    }
+
+    public void clearFallback(UUID by, Instant now) {
+        this.fallbackProvider = null;
+        this.fallbackModel = null;
+        this.fallbackBaseUrl = null;
+        this.fallbackKeyCiphertext = null;
+        this.fallbackKeyHint = null;
+        this.updatedBy = by;
+        this.updatedAt = now;
+    }
+
+    private static String newKey(AiProvider provider, String apiKey, boolean keepsKey) {
+        var key = apiKey == null || apiKey.isBlank() ? null : apiKey.strip();
+        if (provider.needsApiKey() && key == null && !keepsKey) {
+            throw new IllegalArgumentException("Enter an API key for " + displayName(provider));
+        }
+        if (key != null && (key.length() > MAX_KEY_LENGTH || key.chars().anyMatch(Character::isWhitespace))) {
+            throw new IllegalArgumentException("That doesn't look like an API key");
+        }
+        return key;
+    }
+
+    private static String hint(String key) {
+        return key.substring(Math.max(0, key.length() - HINT_LENGTH));
     }
 
     /** Sets the workspace's web search key, for the assistant's web search tool. */
@@ -109,7 +201,7 @@ public class AiSettings {
             throw new IllegalArgumentException("That doesn't look like a search API key");
         }
         this.searchKeyCiphertext = encrypter.encrypt(key);
-        this.searchKeyHint = key.substring(Math.max(0, key.length() - HINT_LENGTH));
+        this.searchKeyHint = hint(key);
         this.updatedBy = by;
         this.updatedAt = now;
     }
@@ -192,6 +284,30 @@ public class AiSettings {
 
     public String searchKeyHint() {
         return searchKeyHint;
+    }
+
+    public String fastModel() {
+        return fastModel;
+    }
+
+    public AiProvider fallbackProvider() {
+        return fallbackProvider;
+    }
+
+    public String fallbackModel() {
+        return fallbackModel;
+    }
+
+    public String fallbackBaseUrl() {
+        return fallbackBaseUrl;
+    }
+
+    public byte[] fallbackKeyCiphertext() {
+        return fallbackKeyCiphertext;
+    }
+
+    public String fallbackKeyHint() {
+        return fallbackKeyHint;
     }
 
     public UUID updatedBy() {

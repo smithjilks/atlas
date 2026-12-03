@@ -42,3 +42,9 @@ databaseChangeLog:
   - include:
       file: changes/014-answer-instructions.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/015-fast-model-and-fallback.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/016-model-usage.yaml
+      relativeToChangelogFile: true
