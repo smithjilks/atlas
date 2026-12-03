@@ -21,6 +21,7 @@ dependencies = [
     "pydantic-settings>=2.6",
     "pyjwt[crypto]>=2.10",
     "qdrant-client>=1.20,<1.21",
+    "redis>=6",
     "sentence-transformers>=6.3",
     "sqlglot>=27",
     "torch>=2.15",

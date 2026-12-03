@@ -116,3 +116,25 @@ def agent_db() -> AgentDatabase:
         yield AgentDatabase(
             host, port, owner, f"{conn} user=atlas_agent_reader password=reader-password"
         )
+
+
+REDIS_IMAGE = "redis:8.8-alpine"
+
+
+@pytest.fixture(scope="session")
+def redis_client():
+    """Redis as compose runs it (vector sets need Redis 8)."""
+    import redis
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+    container = (
+        DockerContainer(REDIS_IMAGE)
+        .with_exposed_ports(6379)
+        .waiting_for(LogMessageWaitStrategy("Ready to accept connections"))
+    )
+    with container:
+        client = redis.Redis(
+            host=container.get_container_host_ip(), port=int(container.get_exposed_port(6379))
+        )
+        yield client
+        client.close()

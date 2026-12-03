@@ -249,7 +249,10 @@ def _with_headings(passage: Passage) -> str:
 
 
 def build_retriever(
-    settings: Settings, client: QdrantClient, graph: Driver | None = None
+    settings: Settings,
+    client: QdrantClient,
+    graph: Driver | None = None,
+    embedder: "QueryEmbedder | None" = None,
 ) -> Retriever:
     """The retrieval pipeline the settings describe, over ``client``'s collection: a dense or
     hybrid search, plus (with a Neo4j ``graph`` driver) passages the knowledge graph reaches for
@@ -259,7 +262,7 @@ def build_retriever(
     search = QdrantRetriever(
         client,
         settings.qdrant_collection,
-        QueryEmbedder(settings.embedding_model),
+        embedder or QueryEmbedder(settings.embedding_model),
         settings.rerank_candidates if reranking else settings.retrieval_limit,
         settings.min_score,
         sparse=SparseQueryEncoder(settings.sparse_model) if settings.hybrid else None,

@@ -32,6 +32,7 @@ from atlas_ai.discovery import ConsulRegistration, outbound_address
 from atlas_ai.guard import GuardBlockedError
 from atlas_ai.guard.grounding import Grounding
 from atlas_ai.model_access import AccessDeniedError, CoreModelSettings, NotConfiguredError
+from atlas_ai.model_routing import ModelRouter
 from atlas_ai.models import Failure, ModelError, ModelFactory
 
 logger = logging.getLogger(__name__)
@@ -231,7 +232,11 @@ def create_app(
             state["answering"] = _build_answering(settings)
         if state["assistant"] is None and settings.agent:
             state["assistant"] = _build_assistant(
-                settings, state["answering"].retriever, state["answering"].guard
+                settings,
+                state["answering"].retriever,
+                state["answering"].guard,
+                state["answering"].usage,
+                state["answering"].prices,
             )
         registration = None
         if settings.consul_enabled:
@@ -404,7 +409,9 @@ class AssistantOffError(Exception):
 class Assistant:
     """The assistant's parts: its runs, the mock Jira, sample data, and the connections they use."""
 
-    def __init__(self, settings: Settings, retriever, pool, checkpointer, guard=None) -> None:
+    def __init__(
+        self, settings: Settings, retriever, pool, checkpointer, guard=None, usage=None, prices=None
+    ) -> None:
         from atlas_ai.agent.documents import DocumentSearchTool
         from atlas_ai.agent.graph import Limits
         from atlas_ai.agent.jira import CreateTicketTool, MockJira
@@ -437,6 +444,8 @@ class Assistant:
             checkpointer,
             Limits(settings.agent_max_steps, settings.agent_token_budget),
             guard,
+            usage,
+            prices,
         )
 
     def search_key(self, who: Caller) -> str | None:
@@ -461,7 +470,9 @@ class Assistant:
             self._pool.close()
 
 
-def _build_assistant(settings: Settings, retriever, guard=None) -> Assistant:
+def _build_assistant(
+    settings: Settings, retriever, guard=None, usage=None, prices=None
+) -> Assistant:
     """Migrates the assistant's schemas and opens the checkpointer's connection pool."""
     from langgraph.checkpoint.postgres import PostgresSaver
     from psycopg.rows import dict_row
@@ -485,7 +496,7 @@ def _build_assistant(settings: Settings, retriever, guard=None) -> Assistant:
     )
     checkpointer = PostgresSaver(pool)
     checkpointer.setup()
-    return Assistant(settings, retriever, pool, checkpointer, guard)
+    return Assistant(settings, retriever, pool, checkpointer, guard, usage, prices)
 
 
 def _build_answering(settings: Settings) -> QuestionAnswering:
@@ -500,7 +511,24 @@ def _build_answering(settings: Settings) -> QuestionAnswering:
         graph = GraphDatabase.driver(
             settings.neo4j_url, auth=(settings.neo4j_user, settings.neo4j_password)
         )
-    retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url), graph)
+    from atlas_ai.pricing import Prices
+    from atlas_ai.retrieval import QueryEmbedder
+    from atlas_ai.usage import CoreUsageLog
+
+    embedder = QueryEmbedder(settings.embedding_model)
+    retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url), graph, embedder)
+    cache = None
+    if settings.answer_cache:
+        import redis
+
+        from atlas_ai.cache import RedisAnswerCache
+
+        cache = RedisAnswerCache(
+            redis.Redis(host=settings.redis_host, port=settings.redis_port, socket_timeout=1.0),
+            embedder,
+            settings.answer_cache_threshold,
+            settings.answer_cache_ttl_seconds,
+        )
     guard = None
     if settings.guard:
         from atlas_ai.guard.audit import CoreGuardAudit
@@ -517,6 +545,10 @@ def _build_answering(settings: Settings) -> QuestionAnswering:
         ),
         CoreConversations(settings.core_url, settings.service_token, settings.history_messages),
         guard,
+        ModelRouter() if settings.model_router else None,
+        cache,
+        CoreUsageLog(settings.core_url, settings.service_token),
+        Prices.from_setting(settings.model_prices),
     )
 
 

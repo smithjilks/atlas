@@ -18,7 +18,10 @@ from atlas_ai.citations import Citation, cite
 from atlas_ai.guard import Guard
 from atlas_ai.guard.grounding import Grounding
 from atlas_ai.model_access import ModelSettings
+from atlas_ai.model_routing import routed_model
 from atlas_ai.models import ModelFactory
+from atlas_ai.pricing import Prices
+from atlas_ai.usage import NoUsageLog, Usage, UsageLog
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +86,8 @@ class AgentRuns:
         checkpointer: BaseCheckpointSaver,
         limits: Limits | None = None,
         guard: Guard | None = None,
+        usage: UsageLog | None = None,
+        prices: Prices | None = None,
     ) -> None:
         self._settings = settings
         self._factory = factory
@@ -90,6 +95,8 @@ class AgentRuns:
         self._checkpointer = checkpointer
         self._limits = limits or Limits()
         self._guard = guard
+        self._usage = usage or NoUsageLog()
+        self._prices = prices or Prices()
 
     def start(self, caller: Caller, question: str) -> Iterator[Event]:
         """Raises GuardBlockedError, before the run starts, for a question the guard refuses."""
@@ -119,7 +126,8 @@ class AgentRuns:
 
     def _drive(self, caller: Caller, run_id: UUID, start: Any) -> Iterator[Event]:
         access = self._settings.for_caller(caller.token)
-        model = self._factory.for_workspace(access)
+        # The main model (the assistant needs its tool use), with the fallback provider behind it.
+        model = routed_model(self._factory, access)
 
         def context_for(state: AgentState) -> ToolContext:
             return ToolContext(caller, run_id, len(state.get("sources", [])), access.search_api_key)
@@ -156,6 +164,22 @@ class AgentRuns:
             len(state.get("activity", [])),
             (time.perf_counter() - started) * 1000,
             f", stopped at {answered.stopped}" if answered.stopped else "",
+        )
+        tokens_in, tokens_out = state.get("input_tokens", 0), state.get("output_tokens", 0)
+        answering = model.access
+        self._usage.record(
+            Usage(
+                caller.tenant_id,
+                caller.user_id,
+                "assistant",
+                model.route,
+                answering.provider.value,
+                answering.model,
+                tokens_in,
+                tokens_out,
+                self._prices.cost(answering.provider, answering.model, tokens_in, tokens_out),
+                int((time.perf_counter() - started) * 1000),
+            )
         )
         yield answered
 

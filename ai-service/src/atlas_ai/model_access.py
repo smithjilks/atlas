@@ -1,6 +1,6 @@
 """Each workspace's model settings, read from core for the member who is asking."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
@@ -17,6 +17,19 @@ class Provider(StrEnum):
 
 
 @dataclass(frozen=True)
+class Fallback:
+    """Another provider, for when the main one is down or rate limited."""
+
+    provider: Provider
+    model: str
+    base_url: str | None
+    api_key: str | None
+
+    def __repr__(self) -> str:
+        return f"Fallback(provider={self.provider}, model={self.model!r}, api_key=***)"
+
+
+@dataclass(frozen=True)
 class ModelAccess:
     provider: Provider
     model: str
@@ -26,9 +39,22 @@ class ModelAccess:
     search_api_key: str | None = None
     # The workspace's active answer instructions, if its admins set any.
     instructions: WorkspaceInstructions | None = None
+    # A cheaper model on the same provider and key, for simple questions.
+    fast_model: str | None = None
+    fallback: Fallback | None = None
 
     def __repr__(self) -> str:
         return f"ModelAccess(provider={self.provider}, model={self.model!r}, api_key=***)"
+
+    def with_model(self, model: str) -> "ModelAccess":
+        """The same provider and key with another model (the fast one)."""
+        return replace(self, model=model)
+
+    def fallback_access(self) -> "ModelAccess | None":
+        if self.fallback is None:
+            return None
+        f = self.fallback
+        return ModelAccess(f.provider, f.model, f.base_url, f.api_key, self.search_api_key)
 
 
 class NotConfiguredError(Exception):
@@ -72,7 +98,17 @@ class CoreModelSettings:
             body.get("apiKey"),
             body.get("searchApiKey"),
             WorkspaceInstructions.from_json(body.get("instructions")),
+            body.get("fastModel"),
+            _fallback(body.get("fallback")),
         )
 
     def close(self) -> None:
         self._client.close()
+
+
+def _fallback(body: dict | None) -> Fallback | None:
+    if not body:
+        return None
+    return Fallback(
+        Provider(body["provider"]), body["model"], body.get("baseUrl"), body.get("apiKey")
+    )
