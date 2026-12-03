@@ -1,6 +1,6 @@
 # Atlas for local development: the infrastructure and the applications built from this repo.
 # All config comes from .env (copy .env.example). Ports bind to 127.0.0.1 only.
-# Profiles: "graph" adds Neo4j; "observability" adds Jaeger (traces).
+# Profiles: "graph" adds Neo4j; "observability" adds Jaeger (traces) and Langfuse (model calls).
 # COMPOSE_PROFILES in .env controls what `make up` starts.
 # `make up` builds the application images and starts everything; `make infra` starts only the
 # infrastructure, for running an application on the host while working on it.
@@ -31,9 +31,32 @@ x-app-environment: &app-environment
   MAIL_PORT: "1025"
   # Register with Consul by container address, which Consul and the gateway can reach.
   SPRING_CLOUD_CONSUL_DISCOVERY_PREFER_IP_ADDRESS: "true"
-  # Traces (ATLAS_TRACING_ENABLED in .env) go to Jaeger.
+  # Traces (ATLAS_TRACING_ENABLED in .env) go to Jaeger, and to Langfuse when its keys are set.
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+  LANGFUSE_HOST: ${LANGFUSE_SECRET_KEY:+http://langfuse-web:3000}
 
+# Langfuse's web app and worker share their settings. It keeps its records in its own Postgres
+# database, traces in ClickHouse, queues in Redis (database 1) and raw events in the object store.
+x-langfuse-environment: &langfuse-environment
+  DATABASE_URL: postgresql://${LANGFUSE_DB_USER:-langfuse}:${LANGFUSE_DB_PASSWORD:-langfuse-dev-password}@postgres:5432/${LANGFUSE_DB:-langfuse}
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse-dev-password}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_CONNECTION_STRING: redis://redis:6379/1
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: ${LANGFUSE_S3_BUCKET:-langfuse}
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: ${S3_REGION:-us-east-1}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://object-store:9000
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3100}
+  NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-dev-only-langfuse-auth-secret}
+  SALT: ${LANGFUSE_SALT:-dev-only-langfuse-salt}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+  TELEMETRY_ENABLED: "false"
 
 # Spring Boot health over plain bash: the JRE image has no curl.
 x-spring-health: &spring-health
@@ -281,6 +304,103 @@ services:
       - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
       - "127.0.0.1:${OTLP_HTTP_PORT:-4318}:4318"
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.62.3
+    profiles: ["observability"]
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse-dev-password}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+
+  # One-shot job: Langfuse's database and role in the shared Postgres, and its bucket.
+  langfuse-init:
+    image: amazon/aws-cli:2.27.0
+    profiles: ["observability"]
+    depends_on:
+      object-store:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      BUCKET: ${LANGFUSE_S3_BUCKET:-langfuse}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        aws --endpoint-url http://object-store:9000 s3api head-bucket --bucket "$$BUCKET" 2>/dev/null
+        || aws --endpoint-url http://object-store:9000 s3api create-bucket --bucket "$$BUCKET"
+    restart: "no"
+
+  langfuse-db-init:
+    image: postgres:18-alpine
+    profiles: ["observability"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      DB: ${LANGFUSE_DB:-langfuse}
+      DB_USER: ${LANGFUSE_DB_USER:-langfuse}
+      DB_PASSWORD: ${LANGFUSE_DB_PASSWORD:-langfuse-dev-password}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        set -e;
+        psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$$DB_USER'" | grep -q 1
+        || psql -c "CREATE ROLE \"$$DB_USER\" LOGIN PASSWORD '$$DB_PASSWORD'";
+        psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$$DB'" | grep -q 1
+        || psql -c "CREATE DATABASE \"$$DB\" OWNER \"$$DB_USER\""
+    restart: "no"
+
+  # Langfuse: model calls with their tokens and timings, from the same spans. Signs in with
+  # LANGFUSE_INIT_USER_EMAIL / LANGFUSE_INIT_USER_PASSWORD; the project's keys are the ones the
+  # services send with (LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY).
+  langfuse-web:
+    image: langfuse/langfuse:4.82.0
+    profiles: ["observability"]
+    environment:
+      <<: *langfuse-environment
+      HOSTNAME: 0.0.0.0
+      LANGFUSE_INIT_ORG_ID: atlas
+      LANGFUSE_INIT_ORG_NAME: Atlas
+      LANGFUSE_INIT_PROJECT_ID: atlas
+      LANGFUSE_INIT_PROJECT_NAME: Atlas
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-}
+      LANGFUSE_INIT_USER_NAME: Atlas admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
+    depends_on: &langfuse-depends
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      langfuse-init:
+        condition: service_completed_successfully
+      langfuse-db-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${LANGFUSE_PORT:-3100}:3000"
+    healthcheck:
+      <<: *healthcheck-defaults
+      start_period: 90s
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/api/public/health || exit 1"]
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:4.82.0
+    profiles: ["observability"]
+    environment:
+      <<: *langfuse-environment
+    depends_on: *langfuse-depends
 
   core:
     build: core
@@ -409,6 +529,7 @@ services:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/sign-in').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
 volumes:
+  clickhouse-data:
   model-cache:
   postgres-data:
   redis-data:
