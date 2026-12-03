@@ -261,14 +261,24 @@ def test_a_leaking_answer_is_replaced(answer_pii) -> None:
     assert audit.events[0].layer == "policy"
 
 
-def test_streamed_text_is_masked_a_sentence_at_a_time(answer_pii) -> None:
+def test_streamed_text_flows_until_a_number_and_is_masked_by_sentence(answer_pii) -> None:
     masker = StreamMasker(guard(answer_pii=answer_pii))
     deltas = ["Refunds go to GB82WEST", "12345698765432. Then", " wait", " a week."]
 
     out = [masker.feed(d) for d in deltas] + [masker.flush()]
 
-    assert out == ["", "Refunds go to <IBAN_CODE>.", "", "", " Then wait a week."]
-    assert "GB82" not in "".join(out)
+    # Words stream at once; from the word with digits, the sentence waits to be masked whole.
+    assert out == ["Refunds go to ", "<IBAN_CODE>. ", "Then ", "wait a ", "week."]
+    assert "".join(out) == "Refunds go to <IBAN_CODE>. Then wait a week."
+
+
+def test_numbers_split_across_deltas_are_still_masked(answer_pii) -> None:
+    masker = StreamMasker(guard(answer_pii=answer_pii))
+    deltas = ["Pay with card 41", "11 1111 ", "1111 1111", " today", "."]
+
+    out = "".join([masker.feed(d) for d in deltas] + [masker.flush()])
+
+    assert out == "Pay with card <CREDIT_CARD> today."
 
 
 # In Ask --------------------------------------------------------------------------------------
