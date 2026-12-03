@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/app/page-header"
 import { ClearModelButton } from "@/components/ai/clear-model-button"
 import { ModelSettingsForm } from "@/components/ai/model-settings-form"
 import { ProviderLogo } from "@/components/ai/provider-logo"
+import { SearchKeyForm } from "@/components/ai/search-key-form"
 import {
   Card,
   CardAction,
@@ -66,6 +67,21 @@ export default async function SettingsPage() {
             <ModelSettingsForm current={current} />
           </CardContent>
         </Card>
+        {current && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg text-heading">Web search</CardTitle>
+              <CardDescription>
+                {current.hasSearchKey
+                  ? `The assistant searches the web with your Tavily key, ending in ${current.searchKeyHint}.`
+                  : "Give the assistant web search with your workspace's Tavily key. Without one, it uses your Atlas server's key if it has one, and otherwise doesn't search the web."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <SearchKeyForm hint={current.searchKeyHint} />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </>
   )

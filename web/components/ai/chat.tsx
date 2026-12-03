@@ -338,7 +338,7 @@ function Answer({ answer }: { answer: QueryAnswer }) {
   )
 }
 
-function NeedsModel({
+export function NeedsModel({
   canManageSettings,
   message,
 }: {
