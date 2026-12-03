@@ -43,6 +43,10 @@ class SecurityConfiguration {
                         // checks its worker token instead.
                         .requestMatchers(HttpMethod.GET, "/internal/tenants/*/model-access")
                         .permitAll()
+                        // Guard events may belong to no member (a withheld excerpt); the controller
+                        // checks the AI service's token instead.
+                        .requestMatchers(HttpMethod.POST, "/internal/tenants/*/guard-events")
+                        .permitAll()
                         .anyRequest()
                         .authenticated())
                 .oauth2ResourceServer(
