@@ -1,10 +1,10 @@
-# Production: images from GHCR (set image.tag to the release), the stores as managed services
-# (point config at them), credentials in a Secret created outside the chart, two or more replicas
-# of the gateway and AI service scaled on CPU. Models download into each pod on start.
+# Production: images from GHCR (the chart's own version unless image.tag is set), the stores as
+# managed services (point config at them), credentials in a Secret created outside the chart, two
+# or more replicas of the gateway and AI service scaled on CPU. Models download into each pod on start.
 
 image:
   registry: ghcr.io/smithjilks/
-  tag: ""  # --set image.tag=<version>
+  tag: ""  # empty: the chart's appVersion, which a release sets to its version
   pullPolicy: IfNotPresent
 
 existingSecret: atlas-secrets

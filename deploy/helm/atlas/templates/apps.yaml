@@ -35,7 +35,7 @@ spec:
       {{- include "atlas.waitFor" (dict "targets" (ternary $app.waitFor list $.Values.deps.enabled) "root" $) | nindent 6 }}
       containers:
         - name: {{ $name }}
-          image: "{{ $.Values.image.registry }}{{ $app.image }}:{{ required "Set image.tag" $.Values.image.tag }}"
+          image: "{{ $.Values.image.registry }}{{ $app.image }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           securityContext:
             allowPrivilegeEscalation: false
