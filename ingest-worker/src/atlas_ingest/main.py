@@ -14,7 +14,7 @@ from atlas_ingest.entities import EntityResolver
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.graph import GraphIndexing, Neo4jGraphStore
 from atlas_ingest.handler import UploadHandler
-from atlas_ingest.index import QdrantChunkIndex
+from atlas_ingest.index_versions import AliasTargets, EmbedderCache, IndexVersions
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.ingestion import DocumentIngestion
 from atlas_ingest.kafka_consumer import EventConsumer, MessageSource, kafka_source
@@ -36,19 +36,20 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
         settings.s3_access_key,
         settings.s3_secret_key,
     )
-    embedder = SentenceTransformerEmbedder(
-        settings.embedding_model, batch_size=settings.embedding_batch_size
+    embedders = EmbedderCache(
+        lambda model: SentenceTransformerEmbedder(model, batch_size=settings.embedding_batch_size)
     )
-    index = QdrantChunkIndex(
-        QdrantClient(url=settings.qdrant_url), settings.qdrant_collection, embedder.dimension
-    )
-    index.ensure_collection()
+    # Chunks are sized with the configured model's tokenizer whichever version they go to, so
+    # every version holds the same chunks.
+    embedder = embedders(settings.embedding_model)
+    client = QdrantClient(url=settings.qdrant_url)
+    versions = IndexVersions(client, settings.qdrant_collection, settings.embedding_model)
+    versions.bootstrap(embedder.dimension)
     indexing = DocumentIndexing(
         embedder.tokenizer(),
-        embedder,
         Bm25Encoder(settings.sparse_model),
         sections,
-        index,
+        AliasTargets(client, versions, embedders),
         settings.chunk_max_tokens,
         settings.chunk_overlap,
         settings.parent_max_tokens,

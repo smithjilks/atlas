@@ -87,7 +87,8 @@ class QdrantChunkIndex:
         self._collection = collection
         self._dimension = dimension
 
-    def ensure_collection(self) -> None:
+    def ensure_collection(self, metadata: Mapping[str, Any] | None = None) -> None:
+        """Creates the collection unless it exists; ``metadata`` is recorded with a new one."""
         if self._client.collection_exists(self._collection):
             params = self._client.get_collection(self._collection).config.params
             if SPARSE not in (params.sparse_vectors or {}):
@@ -102,6 +103,7 @@ class QdrantChunkIndex:
                 DENSE: models.VectorParams(size=self._dimension, distance=models.Distance.COSINE)
             },
             sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
+            metadata=dict(metadata) if metadata else None,
         )
         keyword = models.PayloadSchemaType.KEYWORD
         self._client.create_payload_index(

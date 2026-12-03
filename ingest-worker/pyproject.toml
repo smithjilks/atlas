@@ -25,6 +25,7 @@ dependencies = [
 [project.scripts]
 atlas-ingest = "atlas_ingest.main:main"
 atlas-search = "atlas_ingest.search:main"
+atlas-reindex = "atlas_ingest.reindex:main"
 
 [dependency-groups]
 dev = [

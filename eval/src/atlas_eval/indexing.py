@@ -26,6 +26,7 @@ from atlas_ingest.embeddings import (
 )
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.index import IndexedDocument, QdrantChunkIndex
+from atlas_ingest.index_versions import FixedTargets, IndexTarget
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import DoclingParser
 
@@ -48,9 +49,14 @@ class _Sections:
 PARENT_MAX_TOKENS = 1000
 
 
-def corpus_key(sources: Sequence[corpus.Source], max_tokens: int, overlap: float) -> str:
+def corpus_key(
+    sources: Sequence[corpus.Source],
+    max_tokens: int,
+    overlap: float,
+    embedding_model: str = DEFAULT_MODEL,
+) -> str:
     digest = hashlib.sha256(
-        f"{DEFAULT_MODEL}|{SPARSE_MODEL}|{max_tokens}|{overlap}|{PARENT_MAX_TOKENS}".encode()
+        f"{embedding_model}|{SPARSE_MODEL}|{max_tokens}|{overlap}|{PARENT_MAX_TOKENS}".encode()
     )
     for source in sources:
         digest.update(source.filename.encode())
@@ -63,10 +69,13 @@ def build(
     max_tokens: int = 500,
     overlap: float = 0.15,
     cache_dir: Path = CACHE_DIR,
+    embedding_model: str = DEFAULT_MODEL,
 ) -> QdrantClient:
-    """A client for an index of the corpus, built now or reused from the cache."""
+    """A client for an index of the corpus, built now or reused from the cache. Chunks are
+    sized with the default model's tokenizer whatever ``embedding_model`` embeds them, as the
+    worker does, so every index holds the same chunks."""
     sources = list(sources if sources is not None else corpus.load())
-    path = cache_dir / f"index-{corpus_key(sources, max_tokens, overlap)}"
+    path = cache_dir / f"index-{corpus_key(sources, max_tokens, overlap, embedding_model)}"
     done = path / "complete"
     if done.exists():
         logger.info("Reusing the index in %s", path)
@@ -74,15 +83,17 @@ def build(
     shutil.rmtree(path, ignore_errors=True)
     path.mkdir(parents=True)
     client = QdrantClient(path=str(path))
-    embedder = SentenceTransformerEmbedder()
+    sizing = SentenceTransformerEmbedder()
+    embedder = (
+        sizing if embedding_model == DEFAULT_MODEL else SentenceTransformerEmbedder(embedding_model)
+    )
     chunk_index = QdrantChunkIndex(client, COLLECTION, embedder.dimension)
     chunk_index.ensure_collection()
     indexing = DocumentIndexing(
-        embedder.tokenizer(),
-        embedder,
+        sizing.tokenizer(),
         Bm25Encoder(),
         _Sections(),
-        chunk_index,
+        FixedTargets(IndexTarget(chunk_index, embedder)),
         max_tokens,
         overlap,
         PARENT_MAX_TOKENS,
