@@ -1,0 +1,63 @@
+# What the AI service's guardrails stopped in each workspace: questions blocked as injections,
+# excerpts and web results withheld from the model, answers that recited its instructions. Admins
+# read them; only the AI service writes them, in a system session for the workspace.
+databaseChangeLog:
+  - changeSet:
+      id: 013-guard-events
+      author: atlas
+      changes:
+        - createTable:
+            tableName: guard_events
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: guard_events_tenant_fk, references: tenants(id), deleteCascade: true }
+              # The member who asked; null when no member wrote the text (a withheld excerpt).
+              - column: { name: user_id, type: uuid }
+              - column: { name: stage, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: action, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: layer, type: varchar(16), constraints: { nullable: false } }
+              - column: { name: reason, type: text, constraints: { nullable: false } }
+              - column: { name: sample, type: text, constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: guard_events_user_fk
+            baseTableName: guard_events
+            baseColumnNames: user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - createIndex:
+            indexName: guard_events_recent_idx
+            tableName: guard_events
+            columns:
+              - column: { name: tenant_id }
+              - column: { name: created_at, descending: true }
+        - sql:
+            sql: >-
+              alter table guard_events add constraint guard_events_stage_valid
+                check (stage in ('question', 'excerpt', 'web', 'answer'));
+              alter table guard_events add constraint guard_events_action_valid
+                check (action in ('blocked', 'withheld'));
+              alter table guard_events add constraint guard_events_layer_valid
+                check (layer in ('rules', 'classifier', 'policy'));
+      rollback:
+        - dropTable: { tableName: guard_events }
+
+  - changeSet:
+      id: 013-guard-events-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table guard_events enable row level security;
+              create policy guard_events_tenant on guard_events for all
+                using (tenant_id = app_current_tenant())
+                with check (tenant_id = app_current_tenant());
+      rollback:
+        - sql:
+            sql: >-
+              drop policy guard_events_tenant on guard_events;
+              alter table guard_events disable row level security;

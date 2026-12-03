@@ -36,3 +36,6 @@ databaseChangeLog:
   - include:
       file: changes/012-web-search-key.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/013-guard-events.yaml
+      relativeToChangelogFile: true
