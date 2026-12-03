@@ -54,6 +54,7 @@ environment variables, so the same image runs locally, in CI and in Kubernetes.
 
 - Docker with Compose v2
 - [uv](https://docs.astral.sh/uv/) for the Python services
+- For Kubernetes only: [k3d](https://k3d.io), Helm and kubectl
 - Java 25 (`gateway` and `core` ship Maven wrappers)
 - Node 22+ and pnpm
 - [pre-commit](https://pre-commit.com/)
@@ -96,6 +97,11 @@ you're replacing (`docker compose stop web`) and run that one on the host.
 
 To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
 
+The `observability` profile adds Jaeger (traces, http://localhost:16686) and Langfuse (model
+calls, http://localhost:3100); add it to `COMPOSE_PROFILES` and set `ATLAS_TRACING_ENABLED=true`
+(see [docs/observability.md](docs/observability.md)). `make k8s-up` runs the same images on a
+local k3d cluster ([docs/kubernetes.md](docs/kubernetes.md)).
+
 For a workspace that wants no provider key, the `local-llm` profile runs Ollama on port 11434:
 `docker compose --profile local-llm up -d ollama`, then
 `docker compose exec ollama ollama pull llama3.2`, and choose Ollama in Settings with the address
@@ -120,7 +126,8 @@ atlas/
 ├── train/            Embedding model fine-tuning
 ├── models/           Fine-tuned models (built locally, not committed)
 ├── web/              Next.js front end
-├── infra/            Kubernetes / Helm (later)
+├── infra/            Compose support: Postgres init, Debezium connector, seed data, load test
+├── deploy/helm/      Helm chart (docs/kubernetes.md)
 ├── docs/adr/         Architecture decision records
 ├── compose.yaml      Local infrastructure
 ├── Makefile          Developer commands
