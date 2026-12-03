@@ -1,16 +1,13 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { chooseStandInModel, uploadPdf } from "./support/ai"
 import { adminOf } from "./support/app"
-import { pdf } from "./support/documents"
 
 /**
  * Asking questions end to end: the web app, the gateway, the AI service (found through Consul),
- * Qdrant, core's conversation history and the workspace's own model. The model is the AI service's
- * stand-in server (ai-service/tests/fake_model.py), set up as the workspace's Ollama server; it
- * streams an answer from the first excerpt it was given, citing it as [1].
+ * Qdrant, core's conversation history and the workspace's own model, the stand-in server (see
+ * support/ai.ts), which streams an answer from the first excerpt it was given, citing it as [1].
  */
-const FAKE_MODEL_URL =
-  process.env.E2E_FAKE_MODEL_URL ?? "http://localhost:11435"
 
 test.describe("ask", () => {
   // Parsing and indexing the document comes first; the worker can be slow to warm up.
@@ -105,7 +102,9 @@ test.describe("ask", () => {
     await page.getByRole("link", { name: "Ask", exact: true }).click()
 
     await ask(page, "What is the door code for the server room?")
-    await expect(page.getByText("According to the documents:")).toBeVisible()
+    await expect(page.getByText("According to the documents:")).toBeVisible({
+      timeout: 30_000,
+    })
     await page.getByRole("button", { name: "Stop answering" }).click()
 
     await expect(
@@ -126,28 +125,12 @@ async function ask(page: Page, question: string) {
 
 /** Points the workspace's model at the stand-in server and uploads a PDF it can answer from. */
 async function setUpModelAndDocument(page: Page) {
-  await page.goto("/settings")
-  await page.getByRole("radio", { name: /Ollama/ }).check()
-  await page.getByLabel("Model", { exact: true }).fill("stand-in")
-  await page.getByLabel("Ollama server address").fill(FAKE_MODEL_URL)
-  await page.getByRole("button", { name: "Save model" }).click()
-  await expect(
-    page.getByText("Saved. Questions now go to stand-in.")
-  ).toBeVisible()
-
+  await chooseStandInModel(page)
   const code = `ZX-${Date.now()}`
-  await page.getByRole("link", { name: "Documents", exact: true }).click()
-  await page.getByLabel(/Drop files here/).setInputFiles({
-    name: "door-codes.pdf",
-    mimeType: "application/pdf",
-    buffer: pdf([
-      "Office access",
-      `The door code for the server room is ${code}.`,
-      "Change it every quarter.",
-    ]),
-  })
-  await expect(
-    page.getByRole("row", { name: /door-codes\.pdf/ }).getByText("Ready")
-  ).toBeVisible({ timeout: 150_000 })
+  await uploadPdf(page, "door-codes.pdf", [
+    "Office access",
+    `The door code for the server room is ${code}.`,
+    "Change it every quarter.",
+  ])
   return code
 }
