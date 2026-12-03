@@ -31,13 +31,16 @@ spring:
               predicates:
                 - Path=/api/query,/api/query/**,/api/agent/**
               filters:
-                # Per user, a sustained rate with room for a short burst; over it, 429.
+                # Per user and per workspace, a sustained rate with room for a short burst; over
+                # either, 429 (see RateLimitConfiguration for the settings).
                 - name: RequestRateLimiter
                   args:
                     key-resolver: "#{@userKeyResolver}"
-                    redis-rate-limiter.replenishRate: ${ATLAS_QUERY_RATE_PER_SECOND:1}
-                    redis-rate-limiter.burstCapacity: ${ATLAS_QUERY_BURST:20}
-                    redis-rate-limiter.requestedTokens: 1
+                    rate-limiter: "#{@userRateLimiter}"
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@tenantKeyResolver}"
+                    rate-limiter: "#{@tenantRateLimiter}"
                 # If an instance can't be reached (it stopped since Consul last checked), try another
                 # once. Only connection failures: the question never reached the first instance.
                 - name: Retry

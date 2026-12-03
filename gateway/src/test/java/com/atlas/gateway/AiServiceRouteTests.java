@@ -17,12 +17,17 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
-/** Questions go to the AI service with the caller's identity, within a per-user rate limit. */
+/** Questions go to the AI service with the caller's identity, within per-user and per-workspace limits. */
 @Import(TestcontainersConfiguration.class)
 @ActiveProfiles("test")
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"ATLAS_QUERY_RATE_PER_SECOND=1", "ATLAS_QUERY_BURST=3"})
+        properties = {
+            "ATLAS_QUERY_RATE_PER_SECOND=1",
+            "ATLAS_QUERY_BURST=3",
+            "ATLAS_WORKSPACE_QUERY_RATE_PER_SECOND=1",
+            "ATLAS_WORKSPACE_QUERY_BURST=5"
+        })
 class AiServiceRouteTests {
 
     private static final StandIns.Server CORE = StandIns.core();
@@ -102,6 +107,26 @@ class AiServiceRouteTests {
         assertThat(statuses.subList(0, 3)).containsOnly(200);
         assertThat(statuses).contains(HttpStatus.TOO_MANY_REQUESTS.value());
         ask(other).expectStatus().isOk();
+    }
+
+    @Test
+    void aWorkspaceSharesOneLimitAcrossItsMembers() {
+        var workspace = UUID.randomUUID();
+        var members = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(i -> StandIns.token(UUID.randomUUID(), workspace))
+                .toList();
+
+        var statuses = new java.util.ArrayList<Integer>();
+        for (var member : members) {
+            for (int i = 0; i < 2; i++) {
+                statuses.add(ask(member).returnResult(String.class).getStatus().value());
+            }
+        }
+
+        // Each member stays within their own burst of 3, but together they pass the workspace's 5.
+        assertThat(statuses.subList(0, 5)).containsOnly(200);
+        assertThat(statuses).contains(HttpStatus.TOO_MANY_REQUESTS.value());
+        ask(StandIns.token(UUID.randomUUID(), UUID.randomUUID())).expectStatus().isOk();
     }
 
     private WebTestClient.ResponseSpec ask(String token) {
