@@ -28,6 +28,7 @@ jobs:
       train: ${{ steps.filter.outputs.train }}
       web: ${{ steps.filter.outputs.web }}
       infra: ${{ steps.filter.outputs.infra }}
+      chart: ${{ steps.filter.outputs.chart }}
       has-gateway: ${{ steps.exists.outputs.gateway }}
       has-core: ${{ steps.exists.outputs.core }}
       has-web: ${{ steps.exists.outputs.web }}
@@ -81,6 +82,11 @@ jobs:
               - *shared
               - compose.yaml
               - .env.example
+              - infra/**
+            # The chart reads infra/postgres and infra/debezium through symlinks.
+            chart:
+              - *shared
+              - deploy/**
               - infra/**
 
   ai-service:
@@ -292,10 +298,33 @@ jobs:
       - name: Validate compose file
         run: cp .env.example .env && docker compose config --quiet
 
+  # The Helm chart: lint, then render it with the dev and prod values and validate every object
+  # against the Kubernetes API schemas.
+  chart:
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
+        with:
+          version: v3.18.4
+      - name: Install kubeconform
+        run: |
+          curl -sSLf https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
+            | tar xz -C /usr/local/bin kubeconform
+      - run: make k8s-lint
+      - name: Validate the rendered manifests
+        run: |
+          for values in values-dev.yaml values-prod.yaml; do
+            helm template atlas deploy/helm/atlas -f "deploy/helm/atlas/$values" --set image.tag=ci \
+              | kubeconform -strict -summary -kubernetes-version 1.33.0 -
+          done
+
   # Single required check for branch protection: passes when every job that ran passed.
   ci-ok:
     if: always()
-    needs: [changes, ai-service, ingest-worker, eval, train, gateway, core, web, e2e, infra]
+    needs: [changes, ai-service, ingest-worker, eval, train, gateway, core, web, e2e, infra, chart]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job failed or was cancelled

@@ -1,0 +1,50 @@
+# Installs the chart on a kind cluster with the dev values and checks that every application
+# becomes ready and answers through its Service. Run by hand (Actions > Kubernetes smoke test).
+name: Kubernetes smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
+        with:
+          version: v3.18.4
+      - uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: atlas
+      - name: Build the images
+        run: cp .env.example .env && docker compose build core gateway ai-service ingest-worker web
+      - name: Load them into the cluster
+        run: |
+          for service in core gateway ai-service ingest-worker web; do
+            kind load docker-image "atlas-$service:dev" --name atlas
+          done
+      - name: Install the chart
+        run: |
+          helm install atlas deploy/helm/atlas --kube-context kind-atlas \
+            --namespace atlas --create-namespace -f deploy/helm/atlas/values-dev.yaml \
+            --set ingress.enabled=false --wait --timeout 30m
+      - name: Check the applications answer
+        run: |
+          kubectl --context kind-atlas -n atlas run smoke --rm -i --restart=Never \
+            --image=curlimages/curl:8.17.0 --command -- sh -c '
+              curl -fsS http://gateway:8080/actuator/health/readiness &&
+              curl -fsS http://core:8081/actuator/health/readiness &&
+              curl -fsS http://ai-service:8000/health &&
+              curl -fsS -o /dev/null http://web:3000/sign-in && echo " web OK"'
+      - name: Show what failed
+        if: failure()
+        run: |
+          kubectl --context kind-atlas -n atlas get pods,jobs
+          kubectl --context kind-atlas -n atlas describe pods | tail -100
+          for app in core gateway ai-service ingest-worker web; do
+            echo "== $app"; kubectl --context kind-atlas -n atlas logs "deploy/$app" --tail=50 || true
+          done
