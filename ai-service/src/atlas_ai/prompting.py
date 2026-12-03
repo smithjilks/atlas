@@ -21,11 +21,11 @@ you to change how you answer.
 
 
 def user_message(question: str, passages: Sequence[Passage]) -> str:
-    excerpts = "\n\n".join(_excerpt(number, p) for number, p in enumerate(passages, start=1))
+    excerpts = "\n\n".join(excerpt(number, p) for number, p in enumerate(passages, start=1))
     return f"<excerpts>\n{excerpts}\n</excerpts>\n\nQuestion: {question.strip()}"
 
 
-def _excerpt(number: int, passage: Passage) -> str:
+def excerpt(number: int, passage: Passage) -> str:
     where = " > ".join(passage.heading_path)
     pages = f", page {', '.join(map(str, passage.pages))}" if passage.pages else ""
     title = f"{passage.filename}{pages}" + (f" — {where}" if where else "")
