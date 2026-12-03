@@ -191,6 +191,18 @@
 	</dependencies>
 	<dependencyManagement>
 		<dependencies>
+			<!-- Kafka's compression libraries, past the versions kafka-clients brings, for fixed
+			     HIGH vulnerabilities (Trivy). Drop these once kafka-clients requires them. -->
+			<dependency>
+				<groupId>at.yawk.lz4</groupId>
+				<artifactId>lz4-java</artifactId>
+				<version>1.11.4</version>
+			</dependency>
+			<dependency>
+				<groupId>org.xerial.snappy</groupId>
+				<artifactId>snappy-java</artifactId>
+				<version>1.1.10.9</version>
+			</dependency>
 			<dependency>
 				<groupId>org.springframework.cloud</groupId>
 				<artifactId>spring-cloud-dependencies</artifactId>

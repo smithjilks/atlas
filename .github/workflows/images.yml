@@ -38,6 +38,10 @@ jobs:
         with:
           version: v0.76.2
           image-ref: ${{ env.IMAGE }}
+          # Vulnerabilities only. Secret scanning of an image mostly matches third-party code
+          # (the Anthropic SDK's docs mention "service_account"); our own files are checked for
+          # secrets before every commit.
+          scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"

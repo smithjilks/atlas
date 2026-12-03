@@ -14,7 +14,11 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
 
 FROM python:3.13-slim-bookworm
-RUN useradd --create-home --uid 10001 app && install -d -o app -g app /home/app/.cache
+# Security fixes for the base image's Debian packages; no pip at runtime (the app's packages are
+# all in the copied virtualenv), so its vendored libraries can't be used or flagged.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip \
+    && useradd --create-home --uid 10001 app && install -d -o app -g app /home/app/.cache
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HF_HOME=/home/app/.cache/huggingface
 USER app
