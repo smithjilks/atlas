@@ -177,3 +177,31 @@ export type GuardEvent = {
   sample: string
   createdAt: string
 }
+
+/** Someone named in a history; null name when they've since left. */
+export type HistoryPerson = { id: string; name: string }
+
+/** One version of the workspace's answer instructions. Versions never change once saved. */
+export type InstructionVersion = {
+  id: string
+  version: number
+  systemPrompt: string
+  answerFormat: string
+  note: string
+  createdBy: HistoryPerson | null
+  createdAt: string
+}
+
+/** A version put into use (versionId null: instructions turned off). */
+export type InstructionActivation = {
+  versionId: string | null
+  version: number | null
+  activatedBy: HistoryPerson | null
+  activatedAt: string
+}
+
+export type InstructionsHistory = {
+  activeId: string | null
+  versions: InstructionVersion[]
+  activations: InstructionActivation[]
+}

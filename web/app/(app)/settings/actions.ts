@@ -6,7 +6,7 @@ import { z } from "zod"
 import { attempt, type ActionResult } from "@/lib/actions"
 import { api } from "@/lib/api/client"
 import { ApiError } from "@/lib/api/errors"
-import type { AiSettings } from "@/lib/api/types"
+import type { AiSettings, InstructionsHistory } from "@/lib/api/types"
 import { formValues, invalid, type FormState } from "@/lib/forms"
 
 const FIELDS = ["provider", "model", "baseUrl", "apiKey"]
@@ -123,6 +123,87 @@ export async function saveSearchKey(
 export async function clearSearchKey(): Promise<ActionResult> {
   const result = await attempt(() =>
     api("/api/ai-settings/search-key", { method: "DELETE" })
+  )
+  revalidatePath("/settings")
+  return result
+}
+
+const INSTRUCTION_FIELDS = ["systemPrompt", "answerFormat", "note"]
+
+const instructionsSchema = z
+  .object({
+    systemPrompt: z
+      .string()
+      .trim()
+      .max(4000, { error: "Keep the system prompt under 4000 characters" }),
+    answerFormat: z
+      .string()
+      .trim()
+      .max(2000, { error: "Keep the answer format under 2000 characters" }),
+    note: z
+      .string()
+      .trim()
+      .max(200, { error: "Keep the note under 200 characters" }),
+  })
+  .refine((v) => v.systemPrompt || v.answerFormat, {
+    error: "Write a system prompt, an answer format or both",
+    path: ["systemPrompt"],
+  })
+
+export type InstructionsState = FormState & {
+  saved?: { version: number; active: boolean }
+}
+
+/** Saves a new version of the answer instructions; "use" puts it into use straight away. */
+export async function saveInstructions(
+  _: InstructionsState,
+  formData: FormData
+): Promise<InstructionsState> {
+  const values = formValues(formData, INSTRUCTION_FIELDS)
+  const parsed = instructionsSchema.safeParse(values)
+  if (!parsed.success) {
+    return invalid(parsed.error, values)
+  }
+  const activate = formData.get("intent") === "use"
+  try {
+    const history = await api<InstructionsHistory>("/api/answer-instructions", {
+      method: "POST",
+      body: { ...parsed.data, activate },
+    })
+    revalidatePath("/settings")
+    return {
+      saved: { version: history.versions[0].version, active: activate },
+      values,
+    }
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.status !== 401
+    ) {
+      return { formError: error.message, values }
+    }
+    throw error
+  }
+}
+
+/** Puts a saved version into use; activating an older one is how admins roll back. */
+export async function activateInstructions(
+  versionId: string
+): Promise<ActionResult> {
+  const result = await attempt(() =>
+    api(`/api/answer-instructions/${encodeURIComponent(versionId)}/activate`, {
+      method: "POST",
+    })
+  )
+  revalidatePath("/settings")
+  return result
+}
+
+/** Answers go back to Atlas's own instructions alone; the versions are kept. */
+export async function turnOffInstructions(): Promise<ActionResult> {
+  const result = await attempt(() =>
+    api("/api/answer-instructions/off", { method: "POST" })
   )
   revalidatePath("/settings")
   return result
