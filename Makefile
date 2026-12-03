@@ -202,6 +202,9 @@ k8s-deploy: ## Build the images, load them into the k3d cluster and install or u
 	helm upgrade --install atlas $(CHART) --kube-context $(K8S_CONTEXT) \
 	  --namespace $(K8S_NS) --create-namespace -f $(CHART)/values-dev.yaml \
 	  --wait --timeout 30m
+	@# The images keep the :dev tag, so restart the applications to run the ones just imported.
+	kubectl --context $(K8S_CONTEXT) -n $(K8S_NS) rollout restart deployment $(APPS)
+	kubectl --context $(K8S_CONTEXT) -n $(K8S_NS) rollout status deployment $(APPS) --timeout 20m
 	@echo "Atlas: http://atlas.localhost:8088  Traces: kubectl --context $(K8S_CONTEXT) -n $(K8S_NS) port-forward svc/jaeger 16686"
 
 k8s-down: ## Delete the local k3d cluster and everything in it
