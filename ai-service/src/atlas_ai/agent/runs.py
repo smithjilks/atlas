@@ -1,0 +1,166 @@
+"""Starting and resuming the assistant's runs for members, as a stream of events for the page."""
+
+import logging
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID, uuid4
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.types import Command
+
+from atlas_ai.agent import graph as agent_graph
+from atlas_ai.agent.graph import AgentState, Limits
+from atlas_ai.agent.tools import Toolbox, ToolContext
+from atlas_ai.auth import Caller
+from atlas_ai.citations import Citation, cite
+from atlas_ai.model_access import ModelSettings
+from atlas_ai.models import ModelFactory
+
+logger = logging.getLogger(__name__)
+
+
+class RunNotFoundError(Exception):
+    """No such run for this member (it may be someone else's)."""
+
+
+class RunNotWaitingError(Exception):
+    """The run isn't waiting for an approval."""
+
+
+@dataclass(frozen=True)
+class Started:
+    run_id: str
+
+
+@dataclass(frozen=True)
+class Activity:
+    """A tool call ran (or was declined, or failed)."""
+
+    entry: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ApprovalNeeded:
+    """The run is paused until the member approves or declines this call."""
+
+    entry: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Answered:
+    text: str
+    citations: list[Citation] = field(default_factory=list)
+    stopped: str | None = None
+    steps: int = 0
+    tokens: int = 0
+
+
+Event = Started | Activity | ApprovalNeeded | Answered
+
+
+@dataclass(frozen=True)
+class RunView:
+    """A run as the page shows it after a reload."""
+
+    run_id: str
+    question: str
+    activity: list[dict[str, Any]]
+    waiting: dict[str, Any] | None
+    answer: Answered | None
+
+
+class AgentRuns:
+    def __init__(
+        self,
+        settings: ModelSettings,
+        factory: ModelFactory,
+        toolbox: Toolbox,
+        checkpointer: BaseCheckpointSaver,
+        limits: Limits | None = None,
+    ) -> None:
+        self._settings = settings
+        self._factory = factory
+        self._toolbox = toolbox
+        self._checkpointer = checkpointer
+        self._limits = limits or Limits()
+
+    def start(self, caller: Caller, question: str) -> Iterator[Event]:
+        run_id = uuid4()
+        yield Started(str(run_id))
+        yield from self._drive(
+            caller, run_id, agent_graph.initial_state(run_id, caller, question.strip())
+        )
+
+    def resume(self, caller: Caller, run_id: UUID, approved: bool) -> Iterator[Event]:
+        """Carries on a paused run with the member's decision on the waiting call."""
+        snapshot = self._snapshot(caller, run_id)
+        if not snapshot.interrupts:
+            raise RunNotWaitingError("This run isn't waiting for an approval")
+        yield from self._drive(caller, run_id, Command(resume={"approved": approved}))
+
+    def view(self, caller: Caller, run_id: UUID) -> RunView:
+        snapshot = self._snapshot(caller, run_id)
+        state: AgentState = snapshot.values
+        waiting = snapshot.interrupts[0].value if snapshot.interrupts else None
+        answer = self._answered(state) if "answer" in state and not waiting else None
+        return RunView(
+            state["run_id"], state["question"], list(state.get("activity", [])), waiting, answer
+        )
+
+    def _drive(self, caller: Caller, run_id: UUID, start: Any) -> Iterator[Event]:
+        access = self._settings.for_caller(caller.token)
+        model = self._factory.for_workspace(access)
+
+        def context_for(state: AgentState) -> ToolContext:
+            return ToolContext(caller, run_id, len(state.get("sources", [])), access.search_api_key)
+
+        compiled = agent_graph.build(
+            model, self._toolbox, context_for, self._checkpointer, self._limits
+        )
+        config = {"configurable": {"thread_id": str(run_id)}}
+        started = time.perf_counter()
+        for update in compiled.stream(start, config, stream_mode="updates"):
+            for node, changes in update.items():
+                if node == "act" and changes:
+                    for entry in changes.get("activity", []):
+                        yield Activity(entry)
+        snapshot = compiled.get_state(config)
+        if snapshot.interrupts:
+            yield ApprovalNeeded(snapshot.interrupts[0].value)
+            return
+        state: AgentState = snapshot.values
+        answered = self._answered(state)
+        logger.info(
+            "Assistant run %s for tenant %s: %d steps, %d tokens, %d tool calls, %.0f ms%s",
+            run_id,
+            caller.tenant_id,
+            answered.steps,
+            answered.tokens,
+            len(state.get("activity", [])),
+            (time.perf_counter() - started) * 1000,
+            f", stopped at {answered.stopped}" if answered.stopped else "",
+        )
+        yield answered
+
+    def _snapshot(self, caller: Caller, run_id: UUID):
+        compiled = agent_graph.build(None, self._toolbox, None, self._checkpointer, self._limits)
+        snapshot = compiled.get_state({"configurable": {"thread_id": str(run_id)}})
+        state = snapshot.values or {}
+        if state.get("tenant_id") != str(caller.tenant_id) or state.get("user_id") != str(
+            caller.user_id
+        ):
+            raise RunNotFoundError("No such run")
+        return snapshot
+
+    @staticmethod
+    def _answered(state: AgentState) -> Answered:
+        cited = cite(state.get("answer", ""), agent_graph.passages(state))
+        return Answered(
+            cited.text,
+            cited.citations,
+            state.get("stopped"),
+            state.get("steps", 0),
+            state.get("tokens", 0),
+        )

@@ -20,6 +20,8 @@ class ModelAccess:
     model: str
     base_url: str | None
     api_key: str | None
+    # The workspace's own web search key, for the assistant.
+    search_api_key: str | None = None
 
     def __repr__(self) -> str:
         return f"ModelAccess(provider={self.provider}, model={self.model!r}, api_key=***)"
@@ -60,7 +62,11 @@ class CoreModelSettings:
         response.raise_for_status()
         body = response.json()
         return ModelAccess(
-            Provider(body["provider"]), body["model"], body.get("baseUrl"), body.get("apiKey")
+            Provider(body["provider"]),
+            body["model"],
+            body.get("baseUrl"),
+            body.get("apiKey"),
+            body.get("searchApiKey"),
         )
 
     def close(self) -> None:
