@@ -11,7 +11,7 @@ JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml)
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up infra down clean cdc-setup agent-setup connector ps logs seed test lint fmt \
-        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test \
+        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test demo-gif \
         train-pairs train reindex reindex-status reindex-promote reindex-rollback reindex-retire \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web \
@@ -109,6 +109,12 @@ load-test: ## Load-test Ask through the gateway with k6 (needs the stack and `ma
 	docker run --rm -i --network host -e VUS=$(or $(vus),20) -e DURATION=$(or $(duration),2m) \
 		-e ATLAS_GATEWAY_URL=$${ATLAS_GATEWAY_URL:-http://localhost:8080} -e STAND_IN_URL \
 		grafana/k6:2.4.0 run - < infra/load/ask.js
+
+demo-gif: ## Record the demo in a browser and write docs/demo.gif (needs the app and `make seed`); url=http://localhost:3000
+	cd web && DEMO_URL=$(or $(url),http://localhost:3000) pnpm exec playwright test -c demo/playwright.config.ts
+	ffmpeg -loglevel error -y -i "$$(ls -t web/demo/recording/*/video.webm | head -1)" \
+		-vf "fps=5,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=32:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+		docs/demo.gif
 
 ## ---------- Embedding model ----------
 
