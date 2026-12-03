@@ -6,12 +6,11 @@ from dataclasses import dataclass
 
 import anthropic
 
-# US dollars per million tokens (input, output). Unknown models are counted but not priced.
-PRICES: dict[str, tuple[float, float]] = {
-    "claude-haiku-5-5": (1.0, 5.0),
-    "claude-sonnet-5-5": (3.0, 15.0),
-    "claude-opus-5-5": (5.0, 25.0),
-}
+from atlas_ai.pricing import KNOWN_PRICES
+
+# US dollars per million tokens (input, output): the AI service's table, so the eval and the
+# admins' usage view agree. Unknown models are counted but not priced.
+PRICES: dict[str, tuple[float, float]] = KNOWN_PRICES
 
 
 @dataclass
@@ -36,7 +35,9 @@ class UsageMeter:
     def cost(self) -> float | None:
         total = 0.0
         for model, usage in self.by_model.items():
-            price = next((p for name, p in PRICES.items() if model.startswith(name)), None)
+            # The longest matching name: "claude-opus-5" must not price "claude-opus-5-5".
+            names = [name for name in PRICES if model.startswith(name)]
+            price = PRICES[max(names, key=len)] if names else None
             if price is None:
                 return None
             total += (usage.input_tokens * price[0] + usage.output_tokens * price[1]) / 1e6
