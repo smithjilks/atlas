@@ -30,4 +30,4 @@ def test_the_judge_grades_against_the_reference_and_counts_its_tokens() -> None:
     assert call["output_format"] is Verdict
     assert "<reference>\n25 days.\n</reference>" in call["messages"][0]["content"]
     assert meter.by_model["claude-sonnet-5-5"].input_tokens == 300
-    assert meter.summary()["costUsd"] == round((300 * 3 + 40 * 15) / 1e6, 4)
+    assert meter.summary()["costUsd"] == round((300 * 2 + 40 * 10) / 1e6, 4)

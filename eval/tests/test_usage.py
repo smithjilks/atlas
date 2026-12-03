@@ -44,4 +44,10 @@ def test_sync_client_records_and_prices():
     meter = UsageMeter()
     meter.meter_anthropic(client)
     client.messages.create()
-    assert meter.summary()["costUsd"] == round((1000 * 3 + 200 * 15) / 1e6, 4)
+    assert meter.summary()["costUsd"] == round((1000 * 2 + 200 * 10) / 1e6, 4)
+
+
+def test_a_longer_model_name_gets_its_own_price():
+    meter = UsageMeter()
+    meter.add("claude-opus-5-5", 1_000_000, 0)
+    assert meter.summary()["costUsd"] == 4.0  # Opus 5.5, not Opus 5's $5

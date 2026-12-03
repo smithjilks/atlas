@@ -62,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
         default="golden",
         help="the main golden set, the multi-hop questions, or both",
     )
+    cost = commands.add_parser(
+        "costs", help="cost per question and latency with and without the cache and fast model"
+    )
+    cost.add_argument("--asks", type=int, default=300, help="questions in the workload")
+    cost.add_argument("--json", type=Path, help="also write the report here")
+    cost.add_argument("--redis", default="localhost:6379", help="host:port of a Redis 8")
     cmp = commands.add_parser("compare", help="compare a report with a baseline")
     cmp.add_argument("base", type=Path)
     cmp.add_argument("head", type=Path)
@@ -94,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
             return _run(args)
         case "retrieval":
             return _retrieval(args)
+        case "costs":
+            return _costs(args)
         case "compare":
             from atlas_eval import report
 
@@ -248,3 +256,26 @@ def _commit() -> str:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def _costs(args) -> int:
+    import json
+
+    import redis
+
+    from atlas_eval import costs, indexing
+
+    host, _, port = args.redis.partition(":")
+    pairs = golden.load(golden.GOLDEN) + golden.load(golden.MULTI_HOP)
+    client = indexing.build()
+    try:
+        report = costs.measure(
+            pairs, client, redis.Redis(host=host, port=int(port or 6379)), args.asks
+        )
+    finally:
+        client.close()
+    text = json.dumps(report, indent=2)
+    print(text)
+    if args.json:
+        args.json.write_text(text + "\n")
+    return 0

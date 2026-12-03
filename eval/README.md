@@ -99,6 +99,17 @@ compare: `make eval-retrieval s="hybrid=false"`, or
 adds **evidence recall** (the share of needed passages returned) and **all evidence** (how often
 every one was).
 
+## Cost and latency
+
+`make eval-costs` (`atlas-eval costs`) sends a workload of 300 questions through Ask twice: every
+question to the main model with no cache, then with the router, a fast model and the answer cache
+(Redis on localhost:6379). Retrieval and the cache are real; the model is an in-process stand-in,
+so it's free. It reports cost per question (prompt tokens counted with the embedding model's
+tokenizer, priced with the AI service's table), p50/p95 latency without model time, the cache hit
+rate, which route answered, the share of each kind of question the router sends to the fast
+model, and whether every cached answer matched the first one. Results are in
+[docs/cost-and-latency.md](../docs/cost-and-latency.md).
+
 ## The knowledge graph
 
 `s="graph=true"` adds the AI service's graph retrieval. The graph is built with the worker's own
