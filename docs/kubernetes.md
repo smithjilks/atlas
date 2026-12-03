@@ -65,7 +65,7 @@ several GB of memory, so stop one (`make down`) before starting the other.
 ## Production
 
 `values-prod.yaml` expects:
-- images pushed by the **Images** workflow (`helm upgrade ... -f values-prod.yaml --set image.tag=<version>`);
+- the images and chart of a release. Pushing a tag `v1.2.3` runs the **Release** workflow, which pushes the images tagged `1.2.3` and the chart to `oci://ghcr.io/smithjilks/charts/atlas` (version 1.2.3). Install it with `helm upgrade --install atlas oci://ghcr.io/smithjilks/charts/atlas --version 1.2.3 -f values-prod.yaml`, and the chart uses the images of its own version;
 - managed Postgres (with logical replication for Debezium), Redis, Kafka (with Connect), Qdrant and S3. Their addresses go in `config`;
 - a Secret named `atlas-secrets` with the keys listed in `values.yaml`;
 - an OpenTelemetry Collector at `otel-collector.observability:4318`.
@@ -78,4 +78,5 @@ Fine-tuned embedding models (`make train`) aren't in the images. Production uses
 | --- | --- | --- |
 | CI, `chart` job | Pull requests touching `deploy/` or `infra/` | `helm lint`, then every rendered object validated with kubeconform against the Kubernetes 1.33 schemas |
 | Images | By hand | Builds each image, scans it with Trivy (fails on fixable HIGH or CRITICAL findings) and pushes it to GHCR |
+| Release | A `v*.*.*` tag | Runs Images with the version as tag, pushes the chart to GHCR as an OCI chart, and creates a GitHub release with the version's CHANGELOG section |
 | Kubernetes smoke test | By hand | Installs the chart on a kind cluster with the dev values and checks every application answers through its Service |

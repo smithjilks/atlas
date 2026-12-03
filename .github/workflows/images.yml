@@ -1,5 +1,6 @@
 # Builds each application image, scans it with Trivy and pushes it to GHCR only if no fixable
-# HIGH or CRITICAL vulnerability is found. Run by hand (Actions > Images > Run workflow).
+# HIGH or CRITICAL vulnerability is found. Run by hand (Actions > Images > Run workflow), or by
+# the Release workflow for a version tag.
 name: Images
 
 on:
@@ -7,6 +8,11 @@ on:
     inputs:
       tag:
         description: Image tag (a release version, e.g. 0.1.0)
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        type: string
         required: true
 
 permissions:
