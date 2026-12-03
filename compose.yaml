@@ -51,6 +51,10 @@ services:
       POSTGRES_CDC_PASSWORD: ${POSTGRES_CDC_PASSWORD:?set in .env}
       POSTGRES_INGEST_USER: ${POSTGRES_INGEST_USER:?set in .env}
       POSTGRES_INGEST_PASSWORD: ${POSTGRES_INGEST_PASSWORD:?set in .env}
+      POSTGRES_AGENT_USER: ${POSTGRES_AGENT_USER:?set in .env}
+      POSTGRES_AGENT_PASSWORD: ${POSTGRES_AGENT_PASSWORD:?set in .env}
+      POSTGRES_AGENT_READER_USER: ${POSTGRES_AGENT_READER_USER:?set in .env}
+      POSTGRES_AGENT_READER_PASSWORD: ${POSTGRES_AGENT_READER_PASSWORD:?set in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -304,6 +308,9 @@ services:
       ATLAS_AI_PORT: "8000"
       ATLAS_AI_ADVERTISE_HOST: ai-service
     depends_on:
+      # The assistant keeps its runs, tickets and sample data in Postgres.
+      postgres:
+        condition: service_healthy
       qdrant:
         condition: service_healthy
       core:
