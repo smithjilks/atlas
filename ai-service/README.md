@@ -157,6 +157,33 @@ for and what it doesn't cover.
 The eval's `test_redteam.py` gates the injection layers: ≥ 95% of the 50 attacks in
 `eval/redteam/redteam.jsonl` blocked, ≤ 2% of the golden questions and corpus excerpts flagged.
 
+## Cost and latency
+
+What a question costs is set by which model answers it and whether a model answers at all
+([results](../docs/cost-and-latency.md)):
+
+- **Answer cache** (`atlas_ai/cache.py`): Ask keeps cited answers in Redis vector sets, one per
+  workspace, settings (model, fast model, instructions version) and corpus version. A question
+  within cosine 0.95 of one answered before gets that answer back, with no retrieval or model call;
+  on the golden set no two different questions come that close. The ingest worker bumps the
+  workspace's corpus version after indexing a document, which retires every earlier answer. Answers
+  without citations, or with a sentence the grounding check couldn't support, aren't cached. If
+  Redis is down, questions are answered as usual.
+- **Fast model** (`atlas_ai/model_routing.py`): a workspace can add a cheaper model on the same
+  provider and key. Rules send simple lookups to it; a question that sets out a situation, works
+  with quantities, asks two things, reaches one fact through another, or asks for reasoning goes to
+  the main model. The assistant always uses the main model (it needs its tool use); rewriting a
+  follow-up uses the fast one.
+- **Fallback provider**: when the chosen model is rate limited, unreachable or fails, the answer
+  comes from the workspace's fallback provider instead. A rejected key, unknown model or refusal
+  doesn't fall back (it would fail there too, or hide a setting to fix). A stream falls back only
+  before its first word.
+- **Usage**: every answer is recorded in core (`/internal/tenants/{id}/usage`): Ask or assistant,
+  which route answered (main, fast, fallback, cache), tokens in and out, estimated cost and time.
+  Prices are list prices per million tokens in `atlas_ai/pricing.py`; a model without a published
+  price records no cost, and `ATLAS_AI_MODEL_PRICES` adds or overrides prices. Admins see the
+  totals on the Usage page.
+
 ## Service discovery
 
 On startup the service registers with Consul (`ai-service`, an HTTP check on `/health` every 5
@@ -198,6 +225,10 @@ Environment variables (or the repo-root `.env`):
 | `ATLAS_AI_GUARD_INJECTION_THRESHOLD` / `ATLAS_AI_GUARD_EXCERPT_INJECTION_THRESHOLD` | `0.9` / `0.999` |
 | `ATLAS_AI_GUARD_NLI_MODEL` (empty: no grounding check) / `ATLAS_AI_GUARD_GROUNDING_THRESHOLD` | `cross-encoder/nli-deberta-v3-xsmall` / `0.5` |
 | `ATLAS_AI_GUARD_PII` | `true` (Presidio masking) |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` |
+| `ATLAS_AI_ANSWER_CACHE` / `ATLAS_AI_ANSWER_CACHE_THRESHOLD` / `ATLAS_AI_ANSWER_CACHE_TTL_SECONDS` | `true` / `0.95` / `86400` |
+| `ATLAS_AI_MODEL_ROUTER` | `true` (simple questions to a workspace's fast model, if it has one) |
+| `ATLAS_AI_MODEL_PRICES` | empty; JSON `{"model": [input, output]}` in USD per million tokens |
 | `ATLAS_AI_CONSUL_ENABLED` | `true` |
 | `CONSUL_HOST` / `CONSUL_PORT` | `localhost` / `8500` |
 | `ATLAS_AI_ADVERTISE_HOST` | this machine's outbound address |

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from starlette.concurrency import run_in_threadpool
 
 from atlas_ai.auth import Caller
+from atlas_ai.cache import AnswerCache, CachedAnswer
 from atlas_ai.citations import Citation, cite
 from atlas_ai.conversations import Conversations, Turn
 from atlas_ai.followups import standalone_question
@@ -17,9 +18,12 @@ from atlas_ai.guard import Guard, StreamMasker
 from atlas_ai.guard.grounding import Grounding
 from atlas_ai.instructions import with_instructions
 from atlas_ai.model_access import ModelAccess, ModelSettings
-from atlas_ai.models import ChatModel, Completion, Message, ModelFactory, TextDelta
+from atlas_ai.model_routing import ModelRouter, RoutedModel, routed_model
+from atlas_ai.models import Completion, Message, ModelFactory, TextDelta
+from atlas_ai.pricing import Prices
 from atlas_ai.prompting import SYSTEM_PROMPT, user_message
 from atlas_ai.retrieval import Passage, Retriever
+from atlas_ai.usage import NoUsageLog, Usage, UsageLog
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +50,13 @@ class PreparedQuestion:
     standalone: str
     conversation_id: str | None
     access: ModelAccess
-    model: ChatModel
+    # The model chosen for this question (main or fast), with the fallback provider behind it.
+    model: RoutedModel
     passages: list[Passage]
     started: float
     retrieval_ms: float
+    # An earlier answer to the same question, from the cache: no retrieval, no model call.
+    cached: CachedAnswer | None = None
 
     @property
     def system_prompt(self) -> str:
@@ -79,17 +86,34 @@ class QuestionAnswering:
         models: ModelFactory,
         conversations: Conversations | None = None,
         guard: Guard | None = None,
+        router: ModelRouter | None = None,
+        cache: AnswerCache | None = None,
+        usage: UsageLog | None = None,
+        prices: Prices | None = None,
     ) -> None:
         self._settings = settings
         self._retriever = retriever
         self._models = models
         self._conversations = conversations
         self._guard = guard
+        self._router = router
+        self._cache = cache
+        self._usage = usage or NoUsageLog()
+        self._prices = prices or Prices()
 
     @property
     def guard(self) -> Guard | None:
         """The guardrails Ask runs under, shared with the assistant."""
         return self._guard
+
+    @property
+    def usage(self) -> UsageLog:
+        """Where answers' costs are recorded, shared with the assistant."""
+        return self._usage
+
+    @property
+    def prices(self) -> Prices:
+        return self._prices
 
     @property
     def retriever(self) -> Retriever:
@@ -99,6 +123,10 @@ class QuestionAnswering:
     def answer(self, caller: Caller, question: str) -> Answer:
         """One question on its own, answered in full."""
         prepared = self.prepare(caller, question)
+        if prepared.cached:
+            answer = _from_cache(prepared.cached)
+            self._record(prepared, None)
+            return answer
         if not prepared.passages:
             return Answer(NOTHING_FOUND, [], None, prepared.access.provider.value)
         generating = time.perf_counter()
@@ -116,25 +144,41 @@ class QuestionAnswering:
         started = time.perf_counter()
         # Settings first: a workspace without a model learns that before anything else runs.
         access = self._settings.for_caller(caller.token)
-        model = self._models.for_workspace(access)
         # Injections are refused here (GuardBlockedError); personal data is masked before the
         # question goes to the provider.
         for_model = self._guard.check_question(caller, question) if self._guard else question
         standalone = for_model
         if conversation_id and self._conversations:
             history = self._conversations.history(caller.token, conversation_id)
-            standalone = standalone_question(model, history, for_model)
+            # Rewriting a follow-up is a small job: the fast model does it if there is one.
+            rewriter = routed_model(self._models, access, "fast")
+            standalone = standalone_question(rewriter, history, for_model)
+        cached = self._cache.lookup(caller.tenant_id, access, standalone) if self._cache else None
+        if cached:
+            return PreparedQuestion(
+                caller,
+                question,
+                standalone,
+                conversation_id,
+                access,
+                routed_model(self._models, access),
+                [],
+                started,
+                0.0,
+                cached,
+            )
         retrieving = time.perf_counter()
         passages = self._retriever.retrieve(caller.tenant_id, standalone)
         if self._guard:
             passages = self._guard.screen_passages(caller.tenant_id, passages).kept
+        route = self._router.route(standalone) if self._router and access.fast_model else "main"
         return PreparedQuestion(
             caller,
             question,
             standalone,
             conversation_id,
             access,
-            model,
+            routed_model(self._models, access, route),
             passages,
             started,
             (time.perf_counter() - retrieving) * 1000,
@@ -145,6 +189,13 @@ class QuestionAnswering:
         turn is saved. If the asker goes away, the model request is closed and nothing is saved."""
         generating = time.perf_counter()
         first_token_ms: float | None = None
+        if prepared.cached:
+            answer = _from_cache(prepared.cached)
+            yield Token(answer.text)
+            conversation_id, message_id = await self._save(prepared, answer)
+            self._record(prepared, None)
+            yield Finished(answer, conversation_id, message_id)
+            return
         if not prepared.passages:
             first_token_ms = (time.perf_counter() - prepared.started) * 1000
             yield Token(NOTHING_FOUND)
@@ -182,12 +233,69 @@ class QuestionAnswering:
 
     def _cited(self, prepared: PreparedQuestion, completion: Completion) -> Answer:
         cited = cite(completion.text, prepared.passages)
-        provider = prepared.access.provider.value
+        # Whoever answered: the fallback provider if the chosen one was down.
+        provider = prepared.model.access.provider.value
         if not self._guard:
-            return Answer(cited.text, cited.citations, completion.model, provider)
-        reviewed = self._guard.review_answer(prepared.caller, cited.text, prepared.passages)
-        citations = [] if reviewed.leaked else cited.citations
-        return Answer(reviewed.text, citations, completion.model, provider, reviewed.grounding)
+            answer = Answer(cited.text, cited.citations, completion.model, provider)
+        else:
+            reviewed = self._guard.review_answer(prepared.caller, cited.text, prepared.passages)
+            citations = [] if reviewed.leaked else cited.citations
+            answer = Answer(
+                reviewed.text, citations, completion.model, provider, reviewed.grounding
+            )
+        self._remember(prepared, answer)
+        return answer
+
+    def _remember(self, prepared: PreparedQuestion, answer: Answer) -> None:
+        """Caches answers worth repeating: cited, and with every cited sentence supported."""
+        if not self._cache or not answer.citations:
+            return
+        if answer.grounding is not None and answer.grounding.unsupported:
+            return
+        self._cache.store(
+            prepared.caller.tenant_id,
+            prepared.access,
+            prepared.standalone,
+            CachedAnswer(
+                answer.text, answer.citations, answer.model, answer.provider, answer.grounding
+            ),
+        )
+
+    def _record(self, prepared: PreparedQuestion, completion: Completion | None) -> None:
+        latency_ms = int(_ms(prepared.started))
+        if completion is None:  # from the cache
+            cached = prepared.cached
+            self._usage.record(
+                Usage(
+                    prepared.caller.tenant_id,
+                    prepared.caller.user_id,
+                    "ask",
+                    "cache",
+                    cached.provider if cached else None,
+                    cached.model if cached else None,
+                    0,
+                    0,
+                    self._prices.cost(prepared.access.provider, prepared.access.model, 0, 0),
+                    latency_ms,
+                )
+            )
+            return
+        answered = prepared.model.access
+        tokens_in, tokens_out = completion.input_tokens or 0, completion.output_tokens or 0
+        self._usage.record(
+            Usage(
+                prepared.caller.tenant_id,
+                prepared.caller.user_id,
+                "ask",
+                prepared.model.route,
+                answered.provider.value,
+                answered.model,
+                tokens_in,
+                tokens_out,
+                self._prices.cost(answered.provider, answered.model, tokens_in, tokens_out),
+                latency_ms,
+            )
+        )
 
     async def _save(
         self, prepared: PreparedQuestion, answer: Answer
@@ -221,11 +329,12 @@ class QuestionAnswering:
         first_token_ms: float | None,
     ) -> None:
         logger.info(
-            "Answered for tenant %s with %s %s: %d passages, %d cited, retrieval %.0f ms, "
-            "first token %s, generation %.0f ms, tokens in %s out %s%s",
+            "Answered for tenant %s with %s %s (%s model): %d passages, %d cited, retrieval "
+            "%.0f ms, first token %s, generation %.0f ms, tokens in %s out %s%s",
             prepared.caller.tenant_id,
-            prepared.access.provider.value,
+            prepared.model.access.provider.value,
             completion.model,
+            prepared.model.route,
             len(prepared.passages),
             len(answer.citations),
             prepared.retrieval_ms,
@@ -235,6 +344,11 @@ class QuestionAnswering:
             completion.output_tokens,
             "" if prepared.standalone == prepared.question else ", follow-up rewritten",
         )
+        self._record(prepared, completion)
+
+
+def _from_cache(cached: CachedAnswer) -> Answer:
+    return Answer(cached.text, cached.citations, cached.model, cached.provider, cached.grounding)
 
 
 def _ms(since: float) -> float:

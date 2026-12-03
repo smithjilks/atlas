@@ -58,6 +58,9 @@ class AgentState(TypedDict, total=False):
     transcript: list[dict[str, Any]]
     steps: int
     tokens: int
+    # The same tokens split by direction, for the usage record (prices differ).
+    input_tokens: int
+    output_tokens: int
     # Excerpts returned by document searches, in citation order (Passage fields as JSON).
     sources: Annotated[list[dict[str, Any]], operator.add]
     # What the member sees happen: one entry per tool call.
@@ -106,6 +109,8 @@ def build(
             "transcript": [*state["transcript"], reply.to_json()],
             "steps": steps + 1,
             "tokens": tokens + reply.input_tokens + reply.output_tokens,
+            "input_tokens": state.get("input_tokens", 0) + reply.input_tokens,
+            "output_tokens": state.get("output_tokens", 0) + reply.output_tokens,
             "calls": [c.to_json() for c in reply.tool_calls],
             "results": [],
         }
@@ -185,6 +190,8 @@ def initial_state(
         "transcript": [{"role": "user", "text": for_model or question}],
         "steps": 0,
         "tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
         "sources": [],
         "activity": [],
         "calls": [],

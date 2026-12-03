@@ -1,12 +1,11 @@
 """Recording what the guards stopped, for the workspace's admins (core keeps the log)."""
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
-import httpx2 as httpx
+from atlas_ai.core_events import CoreEventSender
 
 logger = logging.getLogger(__name__)
 
@@ -52,29 +51,15 @@ class LogAudit:
 
 
 class CoreGuardAudit:
-    """Logs every event and sends it to core in the background: a slow or failing core never
-    delays an answer, and an event that can't be sent is still in the service's log."""
+    """Logs every event and sends it to core in the background, for the admins' log."""
 
     def __init__(self, core_url: str, service_token: str) -> None:
-        self._client = httpx.Client(base_url=core_url, timeout=5.0)
-        self._service_token = service_token
+        self._sender = CoreEventSender(core_url, service_token, "guard-audit")
         self._log = LogAudit()
-        self._sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="guard-audit")
 
     def record(self, event: GuardEvent) -> None:
         self._log.record(event)
-        self._sender.submit(self._send, event)
-
-    def _send(self, event: GuardEvent) -> None:
-        try:
-            response = self._client.post(
-                f"/internal/tenants/{event.tenant_id}/guard-events",
-                headers={"X-Atlas-Service-Token": self._service_token},
-                json=event.to_json(),
-            )
-            response.raise_for_status()
-        except Exception:
-            logger.exception("Couldn't send a guard event to core")
+        self._sender.send(f"/internal/tenants/{event.tenant_id}/guard-events", event.to_json())
 
     def close(self) -> None:
-        self._sender.shutdown(wait=True)
+        self._sender.close()

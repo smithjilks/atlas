@@ -117,6 +117,18 @@ class Settings(BaseSettings):
     guard_grounding_threshold: float = 0.5
     guard_pii: bool = True
 
+    # Cost and latency. The semantic answer cache keeps answers in Redis per workspace, settings
+    # and corpus version; the threshold is cosine similarity between the questions.
+    redis_host: str = Field("localhost", validation_alias=_shared("REDIS_HOST"))
+    redis_port: int = Field(6379, validation_alias=_shared("REDIS_PORT"))
+    answer_cache: bool = True
+    answer_cache_threshold: float = 0.95
+    answer_cache_ttl_seconds: int = 24 * 3600
+    # Simple questions go to a workspace's fast model, if it set one.
+    model_router: bool = True
+    # Extra or overriding prices, USD per million tokens: {"model": [input, output]}.
+    model_prices: str = ""
+
     # Service discovery: register with Consul so the gateway can route to lb://ai-service.
     consul_enabled: bool = True
     consul_host: str = Field("localhost", validation_alias=_shared("CONSUL_HOST"))
