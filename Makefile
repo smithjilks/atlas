@@ -10,7 +10,7 @@ PY_SERVICES := ai-service ingest-worker eval
 JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
-.PHONY: help env up infra down clean cdc-setup connector ps logs seed test lint fmt \
+.PHONY: help env up infra down clean cdc-setup agent-setup connector ps logs seed test lint fmt \
         test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-graph eval-review eval-check \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
@@ -46,6 +46,9 @@ clean: ## Stop everything and delete all data volumes
 
 cdc-setup: ## Create the Debezium role and publication in an existing database (new volumes get them on first start)
 	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/20-cdc.sh
+
+agent-setup: ## Create the assistant's database roles and schemas in an existing database (new volumes get them on first start)
+	$(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/40-agent.sh
 
 connector: ## Show the outbox connector's status in Kafka Connect
 	@curl -fs http://localhost:$${CONNECT_PORT:-8083}/connectors/atlas-outbox/status; echo

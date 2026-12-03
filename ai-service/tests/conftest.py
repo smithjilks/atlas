@@ -1,4 +1,6 @@
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
 import httpx2 as httpx
 import pytest
@@ -60,3 +62,57 @@ def neo4j_url():
     )
     with container:
         yield f"bolt://{container.get_container_host_ip()}:{container.get_exposed_port(7687)}"
+
+
+POSTGRES_IMAGE = "postgres:18-alpine"
+AGENT_INIT = Path(__file__).resolve().parents[2] / "infra/postgres/init/40-agent.sh"
+
+
+@dataclass(frozen=True)
+class AgentDatabase:
+    host: str
+    port: int
+    owner: str  # conninfo for the owner role (migrations, sample data, tickets, saved runs)
+    reader: str  # conninfo for the SQL tool's read-only role
+
+
+@pytest.fixture(scope="session")
+def agent_db() -> AgentDatabase:
+    """Postgres as compose sets it up for the assistant: the same image, and the repo's init
+    script creating the owner and read-only roles; then the AI service's migrations."""
+    from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+
+    from atlas_ai.agent import store
+
+    container = (
+        DockerContainer(POSTGRES_IMAGE)
+        .with_exposed_ports(5432)
+        .with_env("POSTGRES_USER", "atlas")
+        .with_env("POSTGRES_PASSWORD", "atlas")
+        .with_env("POSTGRES_DB", "atlas")
+        .with_env("POSTGRES_AGENT_USER", "atlas_agent")
+        .with_env("POSTGRES_AGENT_PASSWORD", "agent-password")
+        .with_env("POSTGRES_AGENT_READER_USER", "atlas_agent_reader")
+        .with_env("POSTGRES_AGENT_READER_PASSWORD", "reader-password")
+        .with_volume_mapping(str(AGENT_INIT), "/docker-entrypoint-initdb.d/40-agent.sh", "ro")
+        .waiting_for(
+            LogMessageWaitStrategy(
+                "database system is ready to accept connections"
+            ).with_startup_timeout(60)
+        )
+    )
+    with container:
+        host, port = container.get_container_host_ip(), int(container.get_exposed_port(5432))
+        conn = f"host={host} port={port} dbname=atlas"
+        owner = f"{conn} user=atlas_agent password=agent-password"
+        for _ in range(60):  # the entrypoint restarts Postgres once after running init scripts
+            try:
+                store.migrate(host, port, "atlas", "atlas_agent", "agent-password")
+                break
+            except Exception:
+                time.sleep(0.5)
+        else:
+            raise TimeoutError("Postgres didn't accept the agent role")
+        yield AgentDatabase(
+            host, port, owner, f"{conn} user=atlas_agent_reader password=reader-password"
+        )

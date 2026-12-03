@@ -83,6 +83,28 @@ class Settings(BaseSettings):
     # open list would let a workspace admin reach any host on the service's network.
     ollama_allowed_hosts: str = "localhost,127.0.0.1,host.docker.internal,ollama"
 
+    # The assistant: an agent that answers with tools (the workspace's documents, its company
+    # data over read-only SQL, web search, and a mock Jira that needs the member's approval).
+    # Its saved runs and the sample company data live in Postgres, in schemas of their own.
+    agent: bool = True
+    postgres_host: str = Field("localhost", validation_alias=_shared("POSTGRES_HOST"))
+    postgres_port: int = Field(5432, validation_alias=_shared("POSTGRES_PORT"))
+    postgres_db: str = Field("atlas", validation_alias=_shared("POSTGRES_DB"))
+    agent_db_user: str = Field("atlas_agent", validation_alias=_shared("POSTGRES_AGENT_USER"))
+    agent_db_password: str = Field("", validation_alias=_shared("POSTGRES_AGENT_PASSWORD"))
+    agent_reader_user: str = Field(
+        "atlas_agent_reader", validation_alias=_shared("POSTGRES_AGENT_READER_USER")
+    )
+    agent_reader_password: str = Field(
+        "", validation_alias=_shared("POSTGRES_AGENT_READER_PASSWORD")
+    )
+    # A run stops after this many model turns, or once it has used this many tokens.
+    agent_max_steps: int = 8
+    agent_token_budget: int = 60_000
+    agent_max_rows: int = 50
+    # Web search (Tavily): a workspace's own key, or else this one; without either, no web tool.
+    tavily_api_key: str = Field("", validation_alias=_shared("TAVILY_API_KEY"))
+
     # Service discovery: register with Consul so the gateway can route to lb://ai-service.
     consul_enabled: bool = True
     consul_host: str = Field("localhost", validation_alias=_shared("CONSUL_HOST"))
@@ -95,6 +117,20 @@ class Settings(BaseSettings):
     @property
     def jwks_url(self) -> str:
         return f"{self.core_url}/.well-known/jwks.json"
+
+    def postgres(self, user: str, password: str) -> str:
+        return (
+            f"host={self.postgres_host} port={self.postgres_port} dbname={self.postgres_db}"
+            f" user={user} password={password}"
+        )
+
+    @property
+    def agent_conninfo(self) -> str:
+        return self.postgres(self.agent_db_user, self.agent_db_password)
+
+    @property
+    def reader_conninfo(self) -> str:
+        return self.postgres(self.agent_reader_user, self.agent_reader_password)
 
     @property
     def allowed_ollama_hosts(self) -> frozenset[str]:
