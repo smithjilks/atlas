@@ -179,6 +179,45 @@ class AiSettingsFlowTests {
     }
 
     @Test
+    void anAdminAddsAWebSearchKeyThatOnlyTheAiServiceReads() throws Exception {
+        var team = Team.create(this, "Pied Piper search");
+        var member = team.join("MEMBER");
+        assertThat(searchKey(team.admin().token(), "tvly-before-model")).hasStatus(HttpStatus.BAD_REQUEST);
+        put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-haiku-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        var saved = searchKey(team.admin().token(), "tvly-dev-secret-7c1e");
+
+        assertThat(saved).hasStatusOk();
+        assertThat(saved).bodyJson().extractingPath("$.hasSearchKey").isEqualTo(true);
+        assertThat(saved).bodyJson().extractingPath("$.searchKeyHint").isEqualTo("7c1e");
+        assertThat(body(saved)).doesNotContain("tvly-dev-secret");
+        assertThat(searchKey(member.token(), "tvly-other")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.searchApiKey")
+                .isEqualTo("tvly-dev-secret-7c1e");
+        // Changing the model keeps the search key.
+        put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-sonnet-5-5"}""");
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.searchApiKey")
+                .isEqualTo("tvly-dev-secret-7c1e");
+
+        var cleared = mvc.delete()
+                .uri("/api/ai-settings/search-key")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + team.admin().token())
+                .exchange();
+
+        assertThat(cleared).bodyJson().extractingPath("$.hasSearchKey").isEqualTo(false);
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.searchApiKey")
+                .isNull();
+    }
+
+    @Test
     void eachWorkspaceSeesOnlyItsOwnSettings() throws Exception {
         var acme = Team.create(this, "Acme two");
         var globex = Team.create(this, "Globex two");
@@ -313,6 +352,15 @@ class AiSettingsFlowTests {
             request = request.header("X-Atlas-Service-Token", serviceToken);
         }
         return request.exchange();
+    }
+
+    private MvcTestResult searchKey(String token, String key) {
+        return mvc.put()
+                .uri("/api/ai-settings/search-key")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"apiKey\": \"%s\"}".formatted(key))
+                .exchange();
     }
 
     private MvcTestResult permissions(String token, String serviceToken) {

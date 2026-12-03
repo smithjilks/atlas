@@ -48,6 +48,30 @@ public class AiSettingsService {
         return settings.save(current);
     }
 
+    /** Sets the web search key; the workspace chooses its model first. */
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public AiSettings setSearchKey(String searchKey) {
+        var tenantId = Sessions.requireTenant();
+        var current = settings.findForTenant(tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Choose the workspace's AI model first"));
+        current.setSearchKey(
+                searchKey,
+                plaintext -> cipher.encrypt(tenantId, plaintext),
+                Sessions.require().userId(),
+                clock.instant());
+        return settings.save(current);
+    }
+
+    @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
+    @Transactional
+    public Optional<AiSettings> clearSearchKey() {
+        return settings.findForTenant(Sessions.requireTenant()).map(current -> {
+            current.clearSearchKey(Sessions.require().userId(), clock.instant());
+            return settings.save(current);
+        });
+    }
+
     @PreAuthorize("hasAuthority('SETTINGS_MANAGE')")
     @Transactional
     public void clear() {
@@ -80,6 +104,7 @@ public class AiSettingsService {
                         s.provider(),
                         s.model(),
                         s.baseUrl(),
-                        s.apiKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.apiKeyCiphertext())));
+                        s.apiKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.apiKeyCiphertext()),
+                        s.searchKeyCiphertext() == null ? null : cipher.decrypt(tenantId, s.searchKeyCiphertext())));
     }
 }

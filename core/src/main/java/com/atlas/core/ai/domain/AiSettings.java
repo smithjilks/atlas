@@ -44,6 +44,12 @@ public class AiSettings {
     @Column(name = "api_key_hint")
     private String apiKeyHint;
 
+    @Column(name = "search_key_ciphertext")
+    private byte[] searchKeyCiphertext;
+
+    @Column(name = "search_key_hint")
+    private String searchKeyHint;
+
     @Column(name = "updated_by")
     private UUID updatedBy;
 
@@ -92,6 +98,26 @@ public class AiSettings {
             this.apiKeyHint = newKey.substring(Math.max(0, newKey.length() - HINT_LENGTH));
         }
         this.provider = provider;
+        this.updatedBy = by;
+        this.updatedAt = now;
+    }
+
+    /** Sets the workspace's web search key, for the assistant's web search tool. */
+    public void setSearchKey(String searchKey, Encrypter encrypter, UUID by, Instant now) {
+        var key = searchKey == null ? "" : searchKey.strip();
+        if (key.isEmpty() || key.length() > MAX_KEY_LENGTH || key.chars().anyMatch(Character::isWhitespace)) {
+            throw new IllegalArgumentException("That doesn't look like a search API key");
+        }
+        this.searchKeyCiphertext = encrypter.encrypt(key);
+        this.searchKeyHint = key.substring(Math.max(0, key.length() - HINT_LENGTH));
+        this.updatedBy = by;
+        this.updatedAt = now;
+    }
+
+    /** Removes the web search key; the assistant then searches the web only with the server's. */
+    public void clearSearchKey(UUID by, Instant now) {
+        this.searchKeyCiphertext = null;
+        this.searchKeyHint = null;
         this.updatedBy = by;
         this.updatedAt = now;
     }
@@ -158,6 +184,14 @@ public class AiSettings {
 
     public String apiKeyHint() {
         return apiKeyHint;
+    }
+
+    public byte[] searchKeyCiphertext() {
+        return searchKeyCiphertext;
+    }
+
+    public String searchKeyHint() {
+        return searchKeyHint;
     }
 
     public UUID updatedBy() {

@@ -1,0 +1,15 @@
+# The workspace's own web search key (Tavily) for the assistant's web search tool, encrypted by
+# the application like the model key; the hint is its last four characters.
+databaseChangeLog:
+  - changeSet:
+      id: 012-web-search-key
+      author: atlas
+      changes:
+        - addColumn:
+            tableName: ai_settings
+            columns:
+              - column: { name: search_key_ciphertext, type: bytea }
+              - column: { name: search_key_hint, type: varchar(8) }
+      rollback:
+        - dropColumn: { tableName: ai_settings, columnName: search_key_hint }
+        - dropColumn: { tableName: ai_settings, columnName: search_key_ciphertext }

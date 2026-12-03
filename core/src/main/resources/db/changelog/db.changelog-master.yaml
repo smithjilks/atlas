@@ -33,3 +33,6 @@ databaseChangeLog:
   - include:
       file: changes/011-conversations.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/012-web-search-key.yaml
+      relativeToChangelogFile: true
