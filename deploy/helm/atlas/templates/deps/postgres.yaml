@@ -1,0 +1,71 @@
+{{- if .Values.deps.enabled }}
+{{- $selector := include "atlas.selector" (dict "name" "postgres" "root" $) }}
+# The init scripts (infra/postgres/init) create the application, CDC, worker and agent roles
+# when the volume is first initialised, as in compose.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/postgres-init/*.sh").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: postgres, port: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.deps.postgres.image }}
+          # Logical decoding lets Debezium stream the outbox from the write-ahead log.
+          args: ["-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4"]
+          env:
+            - name: POSTGRES_DB
+              valueFrom: {configMapKeyRef: {name: atlas-config, key: POSTGRES_DB}}
+            {{- range list "POSTGRES_USER" "POSTGRES_PASSWORD" "POSTGRES_APP_USER" "POSTGRES_APP_PASSWORD" "POSTGRES_CDC_USER" "POSTGRES_CDC_PASSWORD" "POSTGRES_INGEST_USER" "POSTGRES_INGEST_PASSWORD" "POSTGRES_AGENT_USER" "POSTGRES_AGENT_PASSWORD" "POSTGRES_AGENT_READER_USER" "POSTGRES_AGENT_READER_PASSWORD" }}
+            {{- include "atlas.secretEnv" (dict "key" . "root" $) | nindent 12 }}
+            {{- end }}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  {{- include "atlas.volumeClaim" (dict "size" .Values.deps.postgres.size "root" $) | nindent 2 }}
+{{- end }}

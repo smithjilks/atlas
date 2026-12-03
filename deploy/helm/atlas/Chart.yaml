@@ -1,0 +1,9 @@
+apiVersion: v2
+name: atlas
+description: >-
+  Atlas on Kubernetes: the web app, gateway, core, AI service and ingestion worker, with the
+  stores they need as single-replica StatefulSets for development and demos (values-dev.yaml).
+  In production (values-prod.yaml) the stores are managed services and only the apps run here.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

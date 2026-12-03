@@ -1,0 +1,144 @@
+# Defaults. values-dev.yaml (k3d) and values-prod.yaml override them; the same images and
+# environment variable names as compose.yaml are used throughout.
+
+image:
+  # Prefix for the application images, e.g. ghcr.io/<owner>/ (with the trailing slash).
+  registry: ""
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# Settings every application reads (a ConfigMap). Store addresses default to the stores this
+# chart runs (deps.enabled); point them at managed services when it doesn't.
+config:
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: atlas
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ATLAS_INGEST_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  S3_ENDPOINT: http://object-store:9000
+  S3_REGION: us-east-1
+  S3_BUCKET_DOCUMENTS: atlas-documents
+  QDRANT_URL: http://qdrant:6333
+  CORE_URL: http://core:8081
+  AI_SERVICE_URL: http://ai-service:8000
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  ATLAS_MAIL_FROM: Atlas <no-reply@atlas.local>
+  ATLAS_WEB_BASE_URL: http://atlas.localhost
+  # No Consul in Kubernetes: the gateway finds core and the AI service by Service DNS name.
+  SPRING_PROFILES_ACTIVE: k8s
+  ATLAS_AI_CONSUL_ENABLED: "false"
+  ATLAS_TRACING_ENABLED: "false"
+  ATLAS_TRACING_SAMPLING: "1.0"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+  LANGFUSE_HOST: ""
+
+# Secret settings (a Secret), or the name of an existing Secret holding the same keys.
+existingSecret: ""
+secrets: {}
+#  POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_APP_USER, POSTGRES_APP_PASSWORD,
+#  POSTGRES_CDC_USER, POSTGRES_CDC_PASSWORD, POSTGRES_INGEST_USER, POSTGRES_INGEST_PASSWORD,
+#  POSTGRES_AGENT_USER, POSTGRES_AGENT_PASSWORD, POSTGRES_AGENT_READER_USER,
+#  POSTGRES_AGENT_READER_PASSWORD, S3_ACCESS_KEY, S3_SECRET_KEY, KAFKA_CLUSTER_ID,
+#  ATLAS_INVITATIONS_SECRET, ATLAS_SECRETS_KEY, ATLAS_SERVICE_TOKEN, ATLAS_WORKER_TOKEN,
+#  TAVILY_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY
+
+# A container that waits for each dependency's port before an application starts.
+waitImage: curlimages/curl:8.17.0
+
+apps:
+  core:
+    image: atlas-core
+    port: 8081
+    replicas: 1
+    waitFor: [postgres:5432, kafka:9092, object-store:9000]
+    probes: spring
+    resources:
+      requests: {cpu: 250m, memory: 768Mi}
+      limits: {memory: 1536Mi}
+    autoscaling: {enabled: false}
+  gateway:
+    image: atlas-gateway
+    port: 8080
+    replicas: 1
+    waitFor: [redis:6379, core:8081]
+    probes: spring
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {memory: 1Gi}
+    autoscaling: {enabled: false, minReplicas: 2, maxReplicas: 4, cpu: 70}
+  ai-service:
+    image: atlas-ai-service
+    port: 8000
+    replicas: 1
+    waitFor: [postgres:5432, qdrant:6333, redis:6379, core:8081]
+    probes: http
+    healthPath: /health
+    env:
+      ATLAS_AI_PORT: "8000"
+    # Embedding, re-ranking and guard models are downloaded on first start into this cache.
+    cache: {enabled: true, size: 5Gi}
+    resources:
+      requests: {cpu: 500m, memory: 2Gi}
+      limits: {memory: 4Gi}
+    autoscaling: {enabled: false, minReplicas: 2, maxReplicas: 4, cpu: 70}
+  ingest-worker:
+    image: atlas-ingest-worker
+    replicas: 1
+    waitFor: [postgres:5432, kafka:9092, qdrant:6333, object-store:9000]
+    cache: {enabled: true, size: 5Gi}
+    resources:
+      requests: {cpu: 500m, memory: 1536Mi}
+      limits: {memory: 4Gi}
+  web:
+    image: atlas-web
+    port: 3000
+    # The node user of the Node.js image; the other images run as 10001.
+    uid: 1000
+    replicas: 1
+    waitFor: [gateway:8080]
+    probes: http
+    healthPath: /sign-in
+    env:
+      ATLAS_GATEWAY_URL: http://gateway:8080
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 512Mi}
+
+ingress:
+  enabled: true
+  className: ""
+  host: atlas.localhost
+
+# The stores, as single-replica StatefulSets (development and demos).
+deps:
+  enabled: true
+  storageClass: ""
+  postgres:
+    image: postgres:18-alpine
+    size: 5Gi
+  redis:
+    image: redis:8.8-alpine
+    size: 1Gi
+  qdrant:
+    image: qdrant/qdrant:v1.20.2
+    size: 5Gi
+  kafka:
+    image: apache/kafka:4.1.1
+    size: 5Gi
+    topics: [atlas.document.events, atlas.document.status, atlas.document.events.dlq]
+    partitions: 3
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+  objectStore:
+    image: rustfs/rustfs:1.0.7
+    initImage: amazon/aws-cli:2.27.0
+    size: 5Gi
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+  # Traces (set config.ATLAS_TRACING_ENABLED to "true" to send them), kept in memory.
+  jaeger:
+    enabled: false
+    image: jaegertracing/jaeger:2.23.0
