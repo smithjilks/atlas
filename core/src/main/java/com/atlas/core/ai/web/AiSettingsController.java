@@ -60,6 +60,26 @@ class AiSettingsController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
+    /** A cheaper model on the same provider for simple questions; an empty name removes it. */
+    @PutMapping("/fast-model")
+    AiSettingsResponse setFastModel(@RequestBody FastModelRequest request) {
+        return AiSettingsResponse.of(settings.setFastModel(request.model()));
+    }
+
+    /** Another provider, used only when the main one is down or rate limited. */
+    @PutMapping("/fallback")
+    AiSettingsResponse setFallback(@RequestBody AiSettingsRequest request) {
+        return AiSettingsResponse.of(
+                settings.setFallback(request.provider(), request.model(), request.baseUrl(), request.apiKey()));
+    }
+
+    @DeleteMapping("/fallback")
+    AiSettingsResponse clearFallback() {
+        return AiSettingsResponse.of(settings.clearFallback());
+    }
+
+    record FastModelRequest(String model) {}
+
     record SearchKeyRequest(String apiKey) {
 
         @Override
@@ -84,6 +104,12 @@ class AiSettingsController {
             String apiKeyHint,
             boolean hasSearchKey,
             String searchKeyHint,
+            String fastModel,
+            AiProvider fallbackProvider,
+            String fallbackModel,
+            String fallbackBaseUrl,
+            boolean hasFallbackKey,
+            String fallbackKeyHint,
             Instant updatedAt) {
 
         static AiSettingsResponse of(AiSettings settings) {
@@ -95,6 +121,12 @@ class AiSettingsController {
                     settings.apiKeyHint(),
                     settings.searchKeyCiphertext() != null,
                     settings.searchKeyHint(),
+                    settings.fastModel(),
+                    settings.fallbackProvider(),
+                    settings.fallbackModel(),
+                    settings.fallbackBaseUrl(),
+                    settings.fallbackKeyCiphertext() != null,
+                    settings.fallbackKeyHint(),
                     settings.updatedAt());
         }
     }

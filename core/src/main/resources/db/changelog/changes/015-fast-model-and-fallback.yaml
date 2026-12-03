@@ -1,0 +1,24 @@
+# Two optional extras on a workspace's model settings: a fast model (same provider and key) for
+# simple questions, and a fallback provider with its own model and key for when the main one is
+# down or rate limited. The fallback key is encrypted like the main one.
+databaseChangeLog:
+  - changeSet:
+      id: 015-fast-model-and-fallback
+      author: atlas
+      changes:
+        - addColumn:
+            tableName: ai_settings
+            columns:
+              - column: { name: fast_model, type: varchar(100) }
+              - column: { name: fallback_provider, type: varchar(16) }
+              - column: { name: fallback_model, type: varchar(100) }
+              - column: { name: fallback_base_url, type: varchar(500) }
+              - column: { name: fallback_key_ciphertext, type: bytea }
+              - column: { name: fallback_key_hint, type: varchar(8) }
+      rollback:
+        - dropColumn: { tableName: ai_settings, columnName: fallback_key_hint }
+        - dropColumn: { tableName: ai_settings, columnName: fallback_key_ciphertext }
+        - dropColumn: { tableName: ai_settings, columnName: fallback_base_url }
+        - dropColumn: { tableName: ai_settings, columnName: fallback_model }
+        - dropColumn: { tableName: ai_settings, columnName: fallback_provider }
+        - dropColumn: { tableName: ai_settings, columnName: fast_model }

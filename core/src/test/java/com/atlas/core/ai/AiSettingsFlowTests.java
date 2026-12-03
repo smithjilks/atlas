@@ -404,6 +404,113 @@ class AiSettingsFlowTests {
                 .isNull();
     }
 
+    @Test
+    void anAdminAddsAFastModelAndAFallbackThatTheAiServiceReceives() throws Exception {
+        var team = Team.create(this, "Acme routing");
+        var member = team.join("MEMBER");
+        put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-opus-5-5", "apiKey": "%s"}""".formatted(KEY));
+
+        assertThat(putTo("/api/ai-settings/fast-model", team.admin().token(), """
+                {"model": "claude-opus-5-5"}"""))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(putTo("/api/ai-settings/fast-model", team.admin().token(), """
+                {"model": "claude-haiku-5-5"}"""))
+                .bodyJson()
+                .extractingPath("$.fastModel")
+                .isEqualTo("claude-haiku-5-5");
+        assertThat(putTo("/api/ai-settings/fallback", team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-opus-5-5", "apiKey": "sk-other"}"""))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(putTo("/api/ai-settings/fallback", team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5"}"""))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+        var fallback = putTo("/api/ai-settings/fallback", team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5", "apiKey": "sk-proj-fallback-7d2e"}""");
+        var settings = assertThat(fallback).bodyJson();
+        settings.extractingPath("$.fallbackProvider").isEqualTo("OPENAI");
+        settings.extractingPath("$.fallbackKeyHint").isEqualTo("7d2e");
+        assertThat(body(fallback)).doesNotContain("sk-proj-fallback");
+        // Changing only the fallback's model keeps its key.
+        assertThat(putTo("/api/ai-settings/fallback", team.admin().token(), """
+                {"provider": "OPENAI", "model": "gpt-5-mini"}"""))
+                .hasStatusOk();
+        assertThat(putTo("/api/ai-settings/fast-model", member.token(), """
+                {"model": "x"}""")).hasStatus(HttpStatus.FORBIDDEN);
+
+        var json = assertThat(access(member.token(), SERVICE_TOKEN)).bodyJson();
+        json.extractingPath("$.fastModel").isEqualTo("claude-haiku-5-5");
+        json.extractingPath("$.fallback.provider").isEqualTo("OPENAI");
+        json.extractingPath("$.fallback.model").isEqualTo("gpt-5-mini");
+        json.extractingPath("$.fallback.apiKey").isEqualTo("sk-proj-fallback-7d2e");
+
+        // A new main provider drops the fast model, which belonged to the old one.
+        put(team.admin().token(), """
+                {"provider": "DEEPSEEK", "model": "deepseek-chat", "apiKey": "sk-deep"}""");
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.fastModel")
+                .isNull();
+        assertThat(mvc.delete()
+                        .uri("/api/ai-settings/fallback")
+                        .header(
+                                HttpHeaders.AUTHORIZATION,
+                                "Bearer " + team.admin().token())
+                        .exchange())
+                .bodyJson()
+                .extractingPath("$.fallbackProvider")
+                .isNull();
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.fallback")
+                .isNull();
+    }
+
+    @Test
+    void theAiServiceRecordsUsageAndAdminsSeeTotalsPerDayAndModel() throws Exception {
+        var acme = Team.create(this, "Acme usage");
+        var globex = Team.create(this, "Globex usage");
+        var member = acme.join("MEMBER");
+        var answer = """
+                {"userId": "%s", "feature": "ask", "route": "%s", "provider": "ANTHROPIC", "model": "%s",
+                 "inputTokens": %d, "outputTokens": %d, "costUsd": %s, "latencyMs": %d}""";
+
+        assertThat(usage(
+                        acme.tenantId(),
+                        SERVICE_TOKEN,
+                        answer.formatted(member.id(), "main", "claude-opus-5-5", 2000, 300, "0.0175", 2400)))
+                .hasStatus(HttpStatus.CREATED);
+        usage(
+                acme.tenantId(),
+                SERVICE_TOKEN,
+                answer.formatted(member.id(), "fast", "claude-haiku-5-5", 2000, 200, "0.003", 900));
+        usage(acme.tenantId(), SERVICE_TOKEN, answer.formatted(member.id(), "cache", "claude-opus-5-5", 0, 0, "0", 40));
+        usage(
+                globex.tenantId(),
+                SERVICE_TOKEN,
+                answer.formatted(member.id(), "main", "gpt-5", 1000, 100, "null", 1000));
+        assertThat(usage(acme.tenantId(), null, answer.formatted(member.id(), "main", "m", 1, 1, "0", 1)))
+                .hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(usage(acme.tenantId(), SERVICE_TOKEN, answer.formatted(member.id(), "elsewhere", "m", 1, 1, "0", 1)))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+
+        var summary = get("/api/usage?days=7", acme.admin().token());
+        var json = assertThat(summary).bodyJson();
+        json.extractingPath("$.perDay.length()").isEqualTo(1);
+        json.extractingPath("$.perDay[0].answers").isEqualTo(3);
+        json.extractingPath("$.perDay[0].cached").isEqualTo(1);
+        json.extractingPath("$.perDay[0].inputTokens").isEqualTo(4000);
+        json.extractingPath("$.perDay[0].costUsd").isEqualTo(0.0205);
+        json.extractingPath("$.perModel.length()").isEqualTo(3);
+        json.extractingPath("$.latency.p95Ms").isEqualTo(2400);
+        assertThat(get("/api/usage", member.token())).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(get("/api/usage?days=365", acme.admin().token())).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(get("/api/usage", globex.admin().token()))
+                .bodyJson()
+                .extractingPath("$.perDay[0].costUsd")
+                .isNull();
+    }
+
     // --- fixtures -------------------------------------------------------------------------------
 
     record Person(UUID id, String token) {}
@@ -509,6 +616,26 @@ class AiSettingsFlowTests {
     private MvcTestResult guardEvent(UUID tenantId, String serviceToken, String json) {
         var request = mvc.post()
                 .uri("/internal/tenants/{id}/guard-events", tenantId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json);
+        if (serviceToken != null) {
+            request = request.header("X-Atlas-Service-Token", serviceToken);
+        }
+        return request.exchange();
+    }
+
+    private MvcTestResult putTo(String uri, String token, String json) {
+        return mvc.put()
+                .uri(uri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json)
+                .exchange();
+    }
+
+    private MvcTestResult usage(UUID tenantId, String serviceToken, String json) {
+        var request = mvc.post()
+                .uri("/internal/tenants/{id}/usage", tenantId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json);
         if (serviceToken != null) {
