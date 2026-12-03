@@ -87,3 +87,49 @@ def test_storage_errors_propagate_for_a_retry() -> None:
 
     with pytest.raises(KeyError):
         DocumentIngestion(MemoryStore({}), StubParser()).ingest(event)
+
+
+class CountingIndexing:
+    def index(self, event, parsed) -> int:
+        return 3
+
+
+class Versions:
+    def __init__(self) -> None:
+        self.bumped: list = []
+
+    def bump(self, tenant_id) -> None:
+        self.bumped.append(tenant_id)
+
+
+def test_indexing_a_document_retires_the_workspace_s_cached_answers() -> None:
+    event = uploaded(b"%PDF bytes")
+    versions = Versions()
+    DocumentIngestion(
+        MemoryStore({event.storage_key: b"%PDF bytes"}), StubParser(), CountingIndexing(), versions
+    ).ingest(event)
+    assert versions.bumped == [event.tenant_id]
+
+
+def test_a_failed_parse_leaves_cached_answers_alone() -> None:
+    event = uploaded(b"%PDF bytes")
+    versions = Versions()
+    ingestion = DocumentIngestion(
+        MemoryStore({event.storage_key: b"%PDF bytes"}),
+        StubParser(UnparseableDocumentError("broken")),
+        CountingIndexing(),
+        versions,
+    )
+    with pytest.raises(UnparseableDocumentError):
+        ingestion.ingest(event)
+    assert versions.bumped == []
+
+
+def test_redis_being_down_does_not_fail_indexing() -> None:
+    from atlas_ingest.corpus import RedisCorpusVersions
+
+    class Down:
+        def incr(self, key):
+            raise ConnectionError("redis is down")
+
+    RedisCorpusVersions(Down()).bump(uuid4())
