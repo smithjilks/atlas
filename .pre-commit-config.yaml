@@ -17,6 +17,8 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]
+        # Generated and required; the Python services' locks pass 1 MB with PyTorch and friends.
+        exclude: uv\.lock$
       - id: detect-private-key
       - id: mixed-line-ending
         args: [--fix=lf]
