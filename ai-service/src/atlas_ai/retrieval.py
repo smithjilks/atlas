@@ -7,7 +7,9 @@ reciprocal rank fusion (RRF): a chunk scores by its rank in each list, 1 / (k + 
 list's raw scores, which aren't comparable, have to be.
 """
 
+import logging
 import math
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
@@ -18,10 +20,14 @@ from qdrant_client import QdrantClient, models
 
 from atlas_ai.config import Settings
 
+logger = logging.getLogger(__name__)
+
 EVERYONE = "everyone"
 # The worker stores two vectors per chunk under these names.
 DENSE = "dense"
 SPARSE = "bm25"
+# Where each index version records the model its dense vectors came from.
+EMBEDDING_MODEL = "embedding_model"
 # BGE models retrieve better when the question carries this instruction; passages are indexed
 # without it.
 BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
@@ -75,6 +81,83 @@ class SparseQueryEncoder:
         )
 
 
+class SearchIndex(Protocol):
+    def resolve(self) -> tuple[str, QueryEmbedder]:
+        """The collection to search, and the embedder its dense vectors came from."""
+        ...
+
+
+@dataclass(frozen=True)
+class FixedIndex:
+    """One collection, always searched with one model."""
+
+    collection: str
+    embedder: QueryEmbedder
+
+    def resolve(self) -> tuple[str, QueryEmbedder]:
+        return self.collection, self.embedder
+
+
+class LiveIndex:
+    """Whichever index version the alias points at, with that version's own embedding model.
+
+    The worker keeps index versions as collections behind an alias, each recording the model its
+    vectors came from; switching to a version built with another model changes the alias. A
+    question must be embedded with the model of the collection it is compared with, so this
+    resolves the alias to a collection and its model together, and searches that collection by
+    name: during a switch a question goes wholly to the old version or wholly to the new one.
+    The answer is kept for ``refresh_seconds``, so a switch reaches searches within that time.
+    """
+
+    def __init__(
+        self,
+        client: QdrantClient,
+        alias: str,
+        default: QueryEmbedder,
+        default_model: str,
+        embedder_for=QueryEmbedder,
+        refresh_seconds: float = 5.0,
+        clock=time.monotonic,
+    ) -> None:
+        self._client = client
+        self._alias = alias
+        self._embedders: dict[str, QueryEmbedder] = {default_model: default}
+        self._default_model = default_model
+        self._embedder_for = embedder_for
+        self._refresh = refresh_seconds
+        self._clock = clock
+        self._resolved: tuple[str, str] | None = None
+        self._checked = 0.0
+
+    def resolve(self) -> tuple[str, QueryEmbedder]:
+        now = self._clock()
+        if self._resolved is None or now - self._checked >= self._refresh:
+            resolved = self._lookup()
+            if resolved != self._resolved:
+                logger.info("Searching %s (embedded with %s)", *resolved)
+            self._resolved = resolved
+            self._checked = now
+        collection, model = self._resolved
+        if model not in self._embedders:
+            self._embedders[model] = self._embedder_for(model)
+        return collection, self._embedders[model]
+
+    def _lookup(self) -> tuple[str, str]:
+        target = next(
+            (
+                a.collection_name
+                for a in self._client.get_aliases().aliases
+                if a.alias_name == self._alias
+            ),
+            None,
+        )
+        if target is None:
+            # A collection from before versions, or none yet.
+            return self._alias, self._default_model
+        metadata = self._client.get_collection(target).config.metadata or {}
+        return target, str(metadata.get(EMBEDDING_MODEL, self._default_model))
+
+
 class QdrantRetriever:
     """Searches only the asking workspace's chunks: the tenant filter is applied inside each
     search, so another workspace's closer match is never considered.
@@ -87,23 +170,22 @@ class QdrantRetriever:
     def __init__(
         self,
         client: QdrantClient,
-        collection: str,
-        embedder: QueryEmbedder,
+        index: SearchIndex,
         limit: int = 6,
         min_score: float = 0.0,
         groups: Sequence[str] = (EVERYONE,),
         sparse: SparseQueryEncoder | None = None,
     ) -> None:
         self._client = client
-        self._collection = collection
-        self._embedder = embedder
+        self._index = index
         self._limit = limit
         self._min_score = min_score
         self._groups = list(groups)
         self._sparse = sparse
 
     def retrieve(self, tenant_id: UUID, question: str) -> list[Passage]:
-        if not self._client.collection_exists(self._collection):
+        collection, embedder = self._index.resolve()
+        if not self._client.collection_exists(collection):
             return []
         where = models.Filter(
             must=[
@@ -113,10 +195,10 @@ class QdrantRetriever:
                 models.FieldCondition(key="acl_groups", match=models.MatchAny(any=self._groups)),
             ]
         )
-        dense = self._embedder.embed(question)
+        dense = embedder.embed(question)
         if self._sparse is None:
             result = self._client.query_points(
-                self._collection,
+                collection,
                 query=dense,
                 using=DENSE,
                 query_filter=where,
@@ -126,7 +208,7 @@ class QdrantRetriever:
             )
         else:
             result = self._client.query_points(
-                self._collection,
+                collection,
                 prefetch=[
                     models.Prefetch(
                         query=dense,
@@ -261,8 +343,12 @@ def build_retriever(
     reranking = bool(settings.reranker_model)
     search = QdrantRetriever(
         client,
-        settings.qdrant_collection,
-        embedder or QueryEmbedder(settings.embedding_model),
+        LiveIndex(
+            client,
+            settings.qdrant_collection,
+            embedder or QueryEmbedder(settings.embedding_model),
+            settings.embedding_model,
+        ),
         settings.rerank_candidates if reranking else settings.retrieval_limit,
         settings.min_score,
         sparse=SparseQueryEncoder(settings.sparse_model) if settings.hybrid else None,

@@ -6,7 +6,15 @@ import pytest
 from fastembed import SparseTextEmbedding
 from qdrant_client import QdrantClient, models
 
-from atlas_ai.retrieval import DENSE, SPARSE, QdrantRetriever, QueryEmbedder, SparseQueryEncoder
+from atlas_ai.retrieval import (
+    DENSE,
+    SPARSE,
+    FixedIndex,
+    LiveIndex,
+    QdrantRetriever,
+    QueryEmbedder,
+    SparseQueryEncoder,
+)
 
 MODEL = "BAAI/bge-small-en-v1.5"
 NORTHWIND, CONTOSO = uuid.uuid4(), uuid.uuid4()
@@ -75,7 +83,7 @@ def collection(qdrant_url: str, embedder: QueryEmbedder):
 
 def test_finds_the_tenants_best_passage_first(collection, embedder) -> None:
     client, name = collection
-    retriever = QdrantRetriever(client, name, embedder, limit=5)
+    retriever = QdrantRetriever(client, FixedIndex(name, embedder), limit=5)
 
     passages = retriever.retrieve(NORTHWIND, "How many days of holiday do we get?")
 
@@ -87,20 +95,22 @@ def test_finds_the_tenants_best_passage_first(collection, embedder) -> None:
 
 def test_low_scores_are_left_out(collection, embedder) -> None:
     client, name = collection
-    retriever = QdrantRetriever(client, name, embedder, limit=5, min_score=0.99)
+    retriever = QdrantRetriever(client, FixedIndex(name, embedder), limit=5, min_score=0.99)
 
     assert retriever.retrieve(NORTHWIND, "How many days of holiday do we get?") == []
 
 
 def test_a_missing_collection_means_nothing_indexed_yet(qdrant_url: str, embedder) -> None:
-    retriever = QdrantRetriever(QdrantClient(url=qdrant_url), "not_created", embedder)
+    retriever = QdrantRetriever(QdrantClient(url=qdrant_url), FixedIndex("not_created", embedder))
 
     assert retriever.retrieve(NORTHWIND, "anything") == []
 
 
 def test_hybrid_search_finds_an_exact_code(collection, embedder) -> None:
     client, name = collection
-    retriever = QdrantRetriever(client, name, embedder, limit=3, sparse=SparseQueryEncoder())
+    retriever = QdrantRetriever(
+        client, FixedIndex(name, embedder), limit=3, sparse=SparseQueryEncoder()
+    )
 
     passages = retriever.retrieve(NORTHWIND, "TX-4471")
 
@@ -110,9 +120,76 @@ def test_hybrid_search_finds_an_exact_code(collection, embedder) -> None:
 
 def test_hybrid_search_keeps_to_the_tenant(collection, embedder) -> None:
     client, name = collection
-    retriever = QdrantRetriever(client, name, embedder, limit=10, sparse=SparseQueryEncoder())
+    retriever = QdrantRetriever(
+        client, FixedIndex(name, embedder), limit=10, sparse=SparseQueryEncoder()
+    )
 
     passages = retriever.retrieve(NORTHWIND, "How many days of annual leave a year?")
 
     assert passages[0].filename == "leave.html"
     assert all("30 days" not in p.text for p in passages)
+
+
+class NamedEmbedder:
+    def __init__(self, model: str) -> None:
+        self.model = model
+
+    def embed(self, question: str) -> list[float]:
+        return [1.0, 0.0]
+
+
+def _version(client: QdrantClient, name: str, model: str | None) -> None:
+    client.create_collection(
+        name,
+        vectors_config={DENSE: models.VectorParams(size=2, distance=models.Distance.COSINE)},
+        metadata={"embedding_model": model} if model else None,
+    )
+
+
+def _point(client: QdrantClient, alias: str, collection: str) -> None:
+    operations = [
+        models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias))
+        for a in client.get_aliases().aliases
+        if a.alias_name == alias
+    ]
+    operations.append(
+        models.CreateAliasOperation(
+            create_alias=models.CreateAlias(collection_name=collection, alias_name=alias)
+        )
+    )
+    client.update_collection_aliases(change_aliases_operations=operations)
+
+
+def test_the_live_index_pairs_each_version_with_its_own_model(qdrant_url: str) -> None:
+    client = QdrantClient(url=qdrant_url)
+    alias = f"live_{uuid.uuid4().hex[:8]}"
+    _version(client, f"{alias}_v1", "base")
+    _version(client, f"{alias}_v2", "/models/tuned")
+    _point(client, alias, f"{alias}_v1")
+    now = [0.0]
+    base = NamedEmbedder("base")
+    index = LiveIndex(
+        client, alias, base, "base", NamedEmbedder, refresh_seconds=5, clock=lambda: now[0]
+    )
+
+    assert index.resolve() == (f"{alias}_v1", base)
+
+    _point(client, alias, f"{alias}_v2")
+    now[0] = 4.0
+    # Within the refresh time the old pairing holds: still consistent, just not yet switched.
+    assert index.resolve() == (f"{alias}_v1", base)
+    now[0] = 5.0
+    collection, embedder = index.resolve()
+    assert collection == f"{alias}_v2"
+    assert embedder.model == "/models/tuned"
+
+
+def test_without_versions_the_alias_name_is_searched_with_the_configured_model(
+    qdrant_url: str,
+) -> None:
+    client = QdrantClient(url=qdrant_url)
+    base = NamedEmbedder("base")
+    index = LiveIndex(client, f"legacy_{uuid.uuid4().hex[:8]}", base, "base", NamedEmbedder)
+    name, embedder = index.resolve()
+    assert name.startswith("legacy_")
+    assert embedder is base

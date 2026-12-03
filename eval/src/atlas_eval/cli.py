@@ -209,7 +209,10 @@ def _retrieval(args) -> int:
         "multi-hop": golden.load(golden.MULTI_HOP),
         "all": golden.load(golden.GOLDEN) + golden.load(golden.MULTI_HOP),
     }[args.questions]
-    client = indexing.build()
+    # An embedding model other than the default needs the corpus embedded with it.
+    client = indexing.build(
+        embedding_model=overrides.get("embedding_model", indexing.DEFAULT_MODEL)
+    )
     try:
         with graph_for(client, overrides) as graph:
             retriever = retriever_for(client, overrides, graph)
