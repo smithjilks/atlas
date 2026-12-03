@@ -12,7 +12,7 @@ HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up infra down clean cdc-setup agent-setup connector ps logs seed test lint fmt \
         test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test \
-        train-pairs train \
+        train-pairs train reindex reindex-status reindex-promote reindex-rollback reindex-retire \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
@@ -117,6 +117,20 @@ train-pairs: ## Write training queries for every corpus passage with Claude Haik
 train: ## Fine-tune the embedding model on the pairs and write its model card; free, about 6 min on CPU
 	uv run --directory train atlas-train finetune
 
+reindex: ## Build the next index version with a fine-tuned model: make reindex model=atlas-bge-small-ft-<digest>
+	$(COMPOSE) exec ingest-worker atlas-reindex build --model /models/$(model)
+
+reindex-status: ## List the index versions and which one is live
+	$(COMPOSE) exec ingest-worker atlas-reindex status
+
+reindex-promote: ## Switch searches to the next index version
+	$(COMPOSE) exec ingest-worker atlas-reindex promote
+
+reindex-rollback: ## Switch searches back to the previous index version
+	$(COMPOSE) exec ingest-worker atlas-reindex rollback
+
+reindex-retire: ## Delete the previous index version once the live one has proved itself (no rollback after)
+	$(COMPOSE) exec ingest-worker atlas-reindex retire
 
 eval-graph: ## Extract entities for corpus chunks with no saved extraction (needs ANTHROPIC_API_KEY)
 	uv run --directory eval atlas-eval graph

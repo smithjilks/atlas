@@ -336,6 +336,8 @@ services:
     volumes:
       # Embedding and re-ranking models, downloaded on first start.
       - model-cache:/home/app/.cache
+      # Fine-tuned embedding models (make train); an index version names the one it was built with.
+      - ./models:/models:ro
     healthcheck:
       <<: *healthcheck-defaults
       start_period: 180s
@@ -372,6 +374,8 @@ services:
     volumes:
       # Embedding and Docling layout models, downloaded on first start.
       - model-cache:/home/app/.cache
+      # Fine-tuned embedding models (make train), for reindexing with one.
+      - ./models:/models:ro
 
   web:
     build: web

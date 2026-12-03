@@ -12,6 +12,7 @@ from qdrant_client import QdrantClient
 from atlas_ingest.config import get_settings
 from atlas_ingest.embeddings import SentenceTransformerEmbedder
 from atlas_ingest.index import EVERYONE, QdrantChunkIndex
+from atlas_ingest.index_versions import IndexVersions
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -24,10 +25,12 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.WARNING)
 
     settings = get_settings()
-    embedder = SentenceTransformerEmbedder(settings.embedding_model)
-    index = QdrantChunkIndex(
-        QdrantClient(url=settings.qdrant_url), settings.qdrant_collection, embedder.dimension
-    )
+    client = QdrantClient(url=settings.qdrant_url)
+    # The question is embedded with the live version's model, as the AI service does.
+    live = IndexVersions(client, settings.qdrant_collection, settings.embedding_model).live()
+    model = live.embedding_model if live else settings.embedding_model
+    embedder = SentenceTransformerEmbedder(model)
+    index = QdrantChunkIndex(client, settings.qdrant_collection, embedder.dimension)
     hits = index.search(args.tenant, embedder.embed_query(args.query), args.limit, args.groups)
     if not hits:
         print("No matches in this tenant.")

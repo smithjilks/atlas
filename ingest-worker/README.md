@@ -52,6 +52,26 @@ uv run atlas-search --tenant <tenant id> "How many days of leave do we get?"
 Ids derive from the document, its content hash and the position, so indexing a version again
 overwrites it; a new version's chunks are written before the old version's are removed.
 
+### Index versions
+
+The collection is versioned for switching embedding models without downtime
+([details](../docs/embedding-fine-tuning.md)). `atlas_chunks` is an alias for the live version
+(`atlas_chunks_v1`, `_v2`, ...), and each version records its embedding model. While a reindex
+builds the next version (`atlas_chunks_next`), every upload is written to both versions, each
+embedded with its own model, and so is the previous version (`atlas_chunks_previous`) until it
+is retired, so a rollback loses nothing. `atlas-reindex` builds, promotes, rolls back, abandons,
+retires and drops versions:
+
+```bash
+make reindex model=atlas-bge-small-ft-<digest>   # runs atlas-reindex build in this container
+make reindex-status
+make reindex-promote
+make reindex-rollback
+make reindex-retire
+```
+
+On first start the worker moves a collection made before versions existed into `atlas_chunks_v1`.
+
 A collection created before sparse vectors existed is refused at startup (`OutdatedCollectionError`)
 rather than half-used. Locally, start over with `make clean && make up` and upload or seed the
 documents again.
@@ -162,7 +182,7 @@ Environment variables (or `.env` in this folder):
 | `ATLAS_INGEST_DEAD_LETTER_TOPIC`       | `atlas.document.events.dlq` |
 | `ATLAS_INGEST_LOG_LEVEL`               | `INFO`                  |
 | `ATLAS_INGEST_PARSE_OCR`               | `false` (OCR for scanned PDFs) |
-| `ATLAS_INGEST_QDRANT_COLLECTION`       | `atlas_chunks`          |
+| `ATLAS_INGEST_QDRANT_COLLECTION`       | `atlas_chunks` (the live version's alias) |
 | `ATLAS_INGEST_EMBEDDING_MODEL`         | `BAAI/bge-small-en-v1.5` |
 | `ATLAS_INGEST_CHUNK_MAX_TOKENS`        | `500`                   |
 | `ATLAS_INGEST_CHUNK_OVERLAP`           | `0.15`                  |

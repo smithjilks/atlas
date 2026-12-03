@@ -4,6 +4,7 @@ from uuid import uuid4
 from atlas_ingest.chunking import Block
 from atlas_ingest.embeddings import SparseVector
 from atlas_ingest.events import DocumentUploaded
+from atlas_ingest.index_versions import FixedTargets, IndexTarget
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import ParsedDocument
 from tests.test_chunking import Words
@@ -39,6 +40,10 @@ class Recorder:
         self.calls.append(args)
 
 
+def single(index, embedder) -> FixedTargets:
+    return FixedTargets(IndexTarget(index, embedder))
+
+
 def event() -> DocumentUploaded:
     return DocumentUploaded(
         version=1,
@@ -55,7 +60,7 @@ def event() -> DocumentUploaded:
 
 def test_chunks_embed_with_heading_paths_then_store_sections_and_points() -> None:
     embedder, sections, index = FakeEmbedder(), Recorder(), Recorder()
-    indexing = DocumentIndexing(Words(), embedder, FakeSparse(), sections, index)
+    indexing = DocumentIndexing(Words(), FakeSparse(), sections, single(index, embedder))
     parsed = ParsedDocument(
         1,
         40,
@@ -86,7 +91,7 @@ def test_chunks_embed_with_heading_paths_then_store_sections_and_points() -> Non
 def test_only_short_sections_travel_whole_with_their_chunks() -> None:
     index = Recorder()
     indexing = DocumentIndexing(
-        Words(), FakeEmbedder(), FakeSparse(), Recorder(), index, parent_max_tokens=5
+        Words(), FakeSparse(), Recorder(), single(index, FakeEmbedder()), parent_max_tokens=5
     )
     parsed = ParsedDocument(
         1,
@@ -109,7 +114,7 @@ def test_only_short_sections_travel_whole_with_their_chunks() -> None:
 def test_a_document_without_blocks_still_clears_its_older_versions() -> None:
     sections, index = Recorder(), Recorder()
 
-    count = DocumentIndexing(Words(), FakeEmbedder(), FakeSparse(), sections, index).index(
+    count = DocumentIndexing(Words(), FakeSparse(), sections, single(index, FakeEmbedder())).index(
         event(), ParsedDocument(1, 0, b"{}")
     )
 

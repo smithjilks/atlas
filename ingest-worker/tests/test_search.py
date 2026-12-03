@@ -11,6 +11,7 @@ from atlas_ingest.config import Settings
 from atlas_ingest.embeddings import Bm25Encoder, SentenceTransformerEmbedder
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.index import QdrantChunkIndex
+from atlas_ingest.index_versions import FixedTargets, IndexTarget
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import DoclingParser
 from atlas_ingest.sections import PostgresSectionStore
@@ -29,7 +30,12 @@ def pipeline(qdrant_url: str, settings: Settings, embedder):  # noqa: F811
     index.ensure_collection()
     sections = PostgresSectionStore(settings.database_conninfo)
     yield (
-        DocumentIndexing(embedder.tokenizer(), embedder, Bm25Encoder(), sections, index),
+        DocumentIndexing(
+            embedder.tokenizer(),
+            Bm25Encoder(),
+            sections,
+            FixedTargets(IndexTarget(index, embedder)),
+        ),
         index,
         sections,
     )
