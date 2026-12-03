@@ -1,0 +1,5 @@
+# Kubernetes: no Consul. The gateway reaches core by its Service DNS name.
+spring:
+  cloud:
+    consul:
+      enabled: false
