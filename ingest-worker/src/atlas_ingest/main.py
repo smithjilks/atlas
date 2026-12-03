@@ -54,7 +54,14 @@ def build_ingestion(settings: Settings, sections: SectionStore) -> DocumentInges
         settings.parent_max_tokens,
         build_graph(settings, embedder),
     )
-    return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing)
+    import redis
+
+    from atlas_ingest.corpus import RedisCorpusVersions
+
+    corpus = RedisCorpusVersions(
+        redis.Redis(host=settings.redis_host, port=settings.redis_port, socket_timeout=2.0)
+    )
+    return DocumentIngestion(store, DoclingParser(ocr=settings.parse_ocr), indexing, corpus)
 
 
 def build_graph(settings: Settings, embedder: Embedder) -> GraphIndexing | None:

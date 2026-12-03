@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     dead_letter_topic: str = "atlas.document.events.dlq"
     poll_timeout_seconds: float = 1.0
 
+    # Redis: the worker bumps a workspace's corpus version there after indexing, which retires
+    # the AI service's cached answers for that workspace.
+    redis_host: str = Field("localhost", validation_alias=_shared("REDIS_HOST"))
+    redis_port: int = Field(6379, validation_alias=_shared("REDIS_PORT"))
+
     # Object storage (S3 API), where core stores uploads and the worker stores parsed output.
     s3_endpoint: str | None = Field(
         "http://localhost:9000", validation_alias=_shared("S3_ENDPOINT")

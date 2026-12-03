@@ -4,6 +4,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 
+from atlas_ingest.corpus import CorpusVersions
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.indexing import DocumentIndexing
 from atlas_ingest.parsing import DocumentParser, UnparseableDocumentError
@@ -34,10 +35,12 @@ class DocumentIngestion:
         store: ObjectStore,
         parser: DocumentParser,
         indexing: DocumentIndexing | None = None,
+        corpus: CorpusVersions | None = None,
     ) -> None:
         self._store = store
         self._parser = parser
         self._indexing = indexing
+        self._corpus = corpus
 
     def ingest(self, event: DocumentUploaded) -> Parsed:
         """Parses the event's file, stores Docling's document next to it, and indexes it for
@@ -61,4 +64,7 @@ class DocumentIngestion:
             parsed.text_length,
         )
         chunks = self._indexing.index(event, parsed) if self._indexing else 0
+        if self._indexing and self._corpus:
+            # Answers cached before this document was searchable may now be wrong or incomplete.
+            self._corpus.bump(event.tenant_id)
         return Parsed(key, parsed.page_count, parsed.text_length, chunks)
