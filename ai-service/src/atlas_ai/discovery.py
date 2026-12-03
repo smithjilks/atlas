@@ -2,7 +2,9 @@
 
 Each instance registers with an HTTP health check on /health. Consul only hands out instances
 whose check passes, so the gateway stops sending requests to one that is down or unhealthy, and
-an instance that stays critical is removed after a minute.
+an instance that stays critical is removed after a minute. One missed check is tolerated: under a
+burst of load /health can miss its deadline, and dropping a busy instance (perhaps the only one)
+would turn slow answers into failed ones.
 """
 
 import logging
@@ -54,6 +56,7 @@ class ConsulRegistration:
                     "HTTP": f"http://{self.address}:{self.port}/health",
                     "Interval": self._interval,
                     "Timeout": "2s",
+                    "FailuresBeforeCritical": 2,
                     "DeregisterCriticalServiceAfter": "1m",
                 },
             },
