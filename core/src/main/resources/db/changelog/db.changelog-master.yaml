@@ -39,3 +39,6 @@ databaseChangeLog:
   - include:
       file: changes/013-guard-events.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/014-answer-instructions.yaml
+      relativeToChangelogFile: true

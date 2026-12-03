@@ -323,6 +323,87 @@ class AiSettingsFlowTests {
                 .isEqualTo(0);
     }
 
+    @Test
+    void adminsWriteVersionsActivateOneAndRollBackWhileTheAiServiceGetsTheActiveOne() throws Exception {
+        var team = Team.create(this, "Acme instructions");
+        var member = team.join("MEMBER");
+        put(team.admin().token(), """
+                {"provider": "ANTHROPIC", "model": "claude-haiku-5-5", "apiKey": "%s"}""".formatted(KEY));
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.instructions")
+                .isNull();
+
+        var first = post("/api/answer-instructions", team.admin().token(), """
+                {"systemPrompt": "Answer as the Acme helpdesk.", "answerFormat": "", "note": "first",
+                 "activate": true}""");
+        assertThat(first).hasStatus(HttpStatus.CREATED);
+        var v1 = JsonPath.<String>read(body(first), "$.versions[0].id");
+        var second = post("/api/answer-instructions", team.admin().token(), """
+                {"systemPrompt": "Answer as the Acme helpdesk.", "answerFormat": "Bullet points only.",
+                 "note": "bullets", "activate": true}""");
+        var history = assertThat(second).bodyJson();
+        history.extractingPath("$.versions[0].version").isEqualTo(2);
+        history.extractingPath("$.versions[0].createdBy.name").isEqualTo("admin");
+        history.extractingPath("$.activations.length()").isEqualTo(2);
+        var json = assertThat(access(member.token(), SERVICE_TOKEN)).bodyJson();
+        json.extractingPath("$.instructions.version").isEqualTo(2);
+        json.extractingPath("$.instructions.answerFormat").isEqualTo("Bullet points only.");
+
+        // Rolling back is activating the earlier version; turning off leaves the platform's rules.
+        assertThat(post(
+                        "/api/answer-instructions/%s/activate".formatted(v1),
+                        team.admin().token(),
+                        "{}"))
+                .bodyJson()
+                .extractingPath("$.activeId")
+                .isEqualTo(v1);
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.instructions.version")
+                .isEqualTo(1);
+        var off = post("/api/answer-instructions/off", team.admin().token(), "{}");
+        assertThat(off).bodyJson().extractingPath("$.activeId").isNull();
+        assertThat(off).bodyJson().extractingPath("$.activations[0].versionId").isNull();
+        assertThat(off).bodyJson().extractingPath("$.versions.length()").isEqualTo(2);
+        assertThat(access(member.token(), SERVICE_TOKEN))
+                .bodyJson()
+                .extractingPath("$.instructions")
+                .isNull();
+    }
+
+    @Test
+    void onlyAdminsManageInstructionsAndEachWorkspaceSeesItsOwn() throws Exception {
+        var acme = Team.create(this, "Acme instructions 2");
+        var globex = Team.create(this, "Globex instructions");
+        var member = acme.join("MEMBER");
+        var written = post("/api/answer-instructions", acme.admin().token(), """
+                {"systemPrompt": "Be brief.", "activate": false}""");
+        var id = JsonPath.<String>read(body(written), "$.versions[0].id");
+
+        assertThat(get("/api/answer-instructions", member.token())).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(post("/api/answer-instructions", member.token(), """
+                {"systemPrompt": "Be rude."}""")).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(get("/api/answer-instructions", globex.admin().token()))
+                .bodyJson()
+                .extractingPath("$.versions.length()")
+                .isEqualTo(0);
+        assertThat(post(
+                        "/api/answer-instructions/%s/activate".formatted(id),
+                        globex.admin().token(),
+                        "{}"))
+                .hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(post("/api/answer-instructions", acme.admin().token(), """
+                {"systemPrompt": " ", "answerFormat": ""}""")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(post("/api/answer-instructions", acme.admin().token(), """
+                {"systemPrompt": "%s"}""".formatted("x".repeat(4001))))
+                .hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(get("/api/answer-instructions", acme.admin().token()))
+                .bodyJson()
+                .extractingPath("$.activeId")
+                .isNull();
+    }
+
     // --- fixtures -------------------------------------------------------------------------------
 
     record Person(UUID id, String token) {}

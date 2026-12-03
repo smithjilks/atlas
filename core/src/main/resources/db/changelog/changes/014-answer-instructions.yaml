@@ -1,0 +1,86 @@
+# Each workspace's answer instructions: a system prompt and an answer format its admins write.
+# Versions are never changed or deleted; activations are a log, the latest one deciding which
+# version (or none) answers use. Rolling back is activating an older version.
+databaseChangeLog:
+  - changeSet:
+      id: 014-answer-instructions
+      author: atlas
+      changes:
+        - createTable:
+            tableName: answer_instructions
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: answer_instructions_tenant_fk, references: tenants(id), deleteCascade: true }
+              - column: { name: version, type: int, constraints: { nullable: false } }
+              - column: { name: system_prompt, type: text, constraints: { nullable: false } }
+              - column: { name: answer_format, type: text, constraints: { nullable: false } }
+              - column: { name: note, type: varchar(200), constraints: { nullable: false } }
+              - column: { name: created_by, type: uuid }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            constraintName: answer_instructions_version_unique
+            tableName: answer_instructions
+            columnNames: tenant_id, version
+        - addForeignKeyConstraint:
+            constraintName: answer_instructions_author_fk
+            baseTableName: answer_instructions
+            baseColumnNames: created_by
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - createTable:
+            tableName: answer_instruction_activations
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: tenant_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: answer_instruction_activations_tenant_fk, references: tenants(id), deleteCascade: true }
+              # Null when instructions were turned off.
+              - column:
+                  name: instructions_id
+                  type: uuid
+                  constraints: { foreignKeyName: answer_instruction_activations_instructions_fk, references: answer_instructions(id) }
+              - column: { name: activated_by, type: uuid }
+              - column: { name: activated_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            constraintName: answer_instruction_activations_by_fk
+            baseTableName: answer_instruction_activations
+            baseColumnNames: activated_by
+            referencedTableName: users
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - createIndex:
+            indexName: answer_instruction_activations_latest_idx
+            tableName: answer_instruction_activations
+            columns:
+              - column: { name: tenant_id }
+              - column: { name: activated_at, descending: true }
+      rollback:
+        - dropTable: { tableName: answer_instruction_activations }
+        - dropTable: { tableName: answer_instructions }
+
+  - changeSet:
+      id: 014-answer-instructions-row-level-security
+      author: atlas
+      changes:
+        - sql:
+            sql: >-
+              alter table answer_instructions enable row level security;
+              create policy answer_instructions_tenant on answer_instructions for all
+                using (tenant_id = app_current_tenant())
+                with check (tenant_id = app_current_tenant());
+              alter table answer_instruction_activations enable row level security;
+              create policy answer_instruction_activations_tenant on answer_instruction_activations for all
+                using (tenant_id = app_current_tenant())
+                with check (tenant_id = app_current_tenant());
+      rollback:
+        - sql:
+            sql: >-
+              drop policy answer_instruction_activations_tenant on answer_instruction_activations;
+              alter table answer_instruction_activations disable row level security;
+              drop policy answer_instructions_tenant on answer_instructions;
+              alter table answer_instructions disable row level security;
