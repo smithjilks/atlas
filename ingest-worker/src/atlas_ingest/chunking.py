@@ -56,10 +56,14 @@ class Chunk:
 
     @property
     def embedding_text(self) -> str:
-        """What gets embedded: the heading path, then the chunk, so the topic travels with it."""
-        if not self.heading_path:
-            return self.text
-        return " > ".join(self.heading_path) + "\n\n" + self.text
+        return embedding_text(self.heading_path, self.text)
+
+
+def embedding_text(heading_path: Sequence[str], text: str) -> str:
+    """What gets embedded: the heading path, then the chunk, so the topic travels with it."""
+    if not heading_path:
+        return text
+    return " > ".join(heading_path) + "\n\n" + text
 
 
 @dataclass(frozen=True)
