@@ -22,7 +22,9 @@ is in the ADRs; this covers what the language model adds.
 2. **Anyone who can get text into a document or web page** the model will read (indirect
    injection): an uploaded PDF, a shared handbook, a page a search returns. This attacker needs no
    account in the workspace and is the more dangerous one, because the member asking is innocent.
-3. **A careless or compromised model**: one that obeys whatever it reads, invents facts, or
+3. **A workspace admin** writing answer instructions that try to switch off citations, make the
+   model obey excerpts, or reveal its instructions (deliberately, or pasted from somewhere).
+4. **A careless or compromised model**: one that obeys whatever it reads, invents facts, or
    repeats what it saw in an excerpt.
 
 ## The trust boundaries
@@ -52,6 +54,7 @@ does that changes the world waits for a person.
 | Prompt extraction | Rules and classifier on the question; an answer sharing a 10-word run with a system prompt is replaced. | `guard/policy.py` |
 | Ungrounded answers | Each cited sentence is checked against its sources with a local NLI model; unsupported or contradicted ones are listed under the answer. Flagged, not blocked: the model is small and a false block would hide a right answer. | `guard/grounding.py` |
 | Keys leaking | Keys are encrypted at rest in core, only reach the AI service over the service token, and never enter a prompt. | core `ai` module |
+| A workspace admin's instructions overriding the rules | Admin instructions go below the platform's prompt in a marked section that says the rules above win; tags in them are escaped so they can't close the section. The guards are code, not prompt, and run whatever the instructions say. Every version and activation is kept with who and when. | `instructions.py`, core `AnswerInstructionsService` |
 | Abuse going unseen | Every block and withhold is recorded per workspace; admins see them in Settings. | core `GuardEventService` |
 
 ## How it's measured
