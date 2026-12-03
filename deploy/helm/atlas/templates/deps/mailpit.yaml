@@ -1,0 +1,44 @@
+{{- if .Values.deps.enabled }}
+{{- $selector := include "atlas.selector" (dict "name" "mailpit" "root" $) }}
+# Catches invitation emails (nothing is delivered); its inbox is on port 8025.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: smtp, port: 1025}
+    - {name: http, port: 8025}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+    spec:
+      containers:
+        - name: mailpit
+          image: {{ .Values.deps.mailpit.image }}
+          ports:
+            - {name: smtp, containerPort: 1025}
+            - {name: http, containerPort: 8025}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+{{- end }}

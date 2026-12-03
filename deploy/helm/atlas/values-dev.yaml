@@ -1,0 +1,41 @@
+# Local Kubernetes (k3d, `make k8s-up`): the images built by compose, imported into the cluster;
+# every store runs in the cluster; traces go to the in-cluster Jaeger. Development secrets only,
+# the same as .env.example.
+
+image:
+  tag: dev
+  pullPolicy: Never
+
+config:
+  ATLAS_WEB_BASE_URL: http://atlas.localhost:8088
+  ATLAS_TRACING_ENABLED: "true"
+
+ingress:
+  className: traefik
+  host: atlas.localhost
+
+deps:
+  jaeger:
+    enabled: true
+
+secrets:
+  POSTGRES_USER: "atlas"
+  POSTGRES_PASSWORD: "atlas-dev-password"
+  POSTGRES_APP_USER: "atlas_app"
+  POSTGRES_APP_PASSWORD: "atlas-app-dev-password"
+  POSTGRES_CDC_USER: "atlas_cdc"
+  POSTGRES_CDC_PASSWORD: "atlas-cdc-dev-password"
+  POSTGRES_INGEST_USER: "atlas_ingest"
+  POSTGRES_INGEST_PASSWORD: "atlas-ingest-dev-password"
+  POSTGRES_AGENT_USER: "atlas_agent"
+  POSTGRES_AGENT_PASSWORD: "atlas-agent-dev-password"
+  POSTGRES_AGENT_READER_USER: "atlas_agent_reader"
+  POSTGRES_AGENT_READER_PASSWORD: "atlas-agent-reader-dev-password"
+  S3_ACCESS_KEY: "atlas"
+  S3_SECRET_KEY: "atlas-dev-secret"
+  KAFKA_CLUSTER_ID: "4L6g3nShT-eMCtK--X86sw"
+  ATLAS_INVITATIONS_SECRET: "dev-only-invitation-secret-change-me"
+  ATLAS_SECRETS_KEY: "dev-only-secrets-key-change-me-before-sharing"
+  ATLAS_SERVICE_TOKEN: "dev-only-service-token-change-me"
+  ATLAS_WORKER_TOKEN: "dev-only-worker-token-change-me"
+  TAVILY_API_KEY: ""

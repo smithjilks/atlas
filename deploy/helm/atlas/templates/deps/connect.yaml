@@ -1,0 +1,96 @@
+{{- if .Values.deps.enabled }}
+{{- $selector := include "atlas.selector" (dict "name" "connect" "root" $) }}
+# Kafka Connect with Debezium: streams the outbox table to Kafka (infra/debezium).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: debezium
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/debezium/*").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: connect
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: http, port: 8083}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: connect
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+    spec:
+      {{- include "atlas.waitFor" (dict "targets" (list "kafka:9092" "postgres:5432") "root" $) | nindent 6 }}
+      containers:
+        - name: connect
+          image: {{ .Values.deps.connect.image }}
+          env:
+            - {name: BOOTSTRAP_SERVERS, value: "kafka:9092"}
+            - {name: GROUP_ID, value: atlas-connect}
+            - {name: CONFIG_STORAGE_TOPIC, value: atlas.connect.configs}
+            - {name: OFFSET_STORAGE_TOPIC, value: atlas.connect.offsets}
+            - {name: STATUS_STORAGE_TOPIC, value: atlas.connect.statuses}
+            - {name: CONFIG_STORAGE_REPLICATION_FACTOR, value: "1"}
+            - {name: OFFSET_STORAGE_REPLICATION_FACTOR, value: "1"}
+            - {name: STATUS_STORAGE_REPLICATION_FACTOR, value: "1"}
+            # The connector config refers to ${env:...} values, resolved from this environment.
+            - {name: CONNECT_CONFIG_PROVIDERS, value: env}
+            - {name: CONNECT_CONFIG_PROVIDERS_ENV_CLASS, value: org.apache.kafka.common.config.provider.EnvVarConfigProvider}
+            - name: POSTGRES_DB
+              valueFrom: {configMapKeyRef: {name: atlas-config, key: POSTGRES_DB}}
+            {{- include "atlas.secretEnv" (dict "key" "POSTGRES_CDC_USER" "root" $) | nindent 12 }}
+            {{- include "atlas.secretEnv" (dict "key" "POSTGRES_CDC_PASSWORD" "root" $) | nindent 12 }}
+          ports:
+            - {name: http, containerPort: 8083}
+          readinessProbe:
+            httpGet: {path: /connectors, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+---
+# Registers the outbox connector (PUT, idempotent) once Connect answers.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: connect-register-{{ .Release.Revision }}
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: register
+          image: {{ .Values.waitImage }}
+          command:
+            - /bin/sh
+            - -c
+            - until curl -fs http://connect:8083/connectors > /dev/null; do sleep 5; done; sh /debezium/register.sh
+          volumeMounts:
+            - {name: debezium, mountPath: /debezium, readOnly: true}
+      volumes:
+        - name: debezium
+          configMap:
+            name: debezium
+{{- end }}

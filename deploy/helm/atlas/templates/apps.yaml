@@ -1,0 +1,158 @@
+{{- range $name, $app := .Values.apps }}
+{{- $selector := include "atlas.selector" (dict "name" $name "root" $) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atlas.labels" $ | nindent 4 }}
+    {{- $selector | nindent 4 }}
+spec:
+  {{- if not ($app.autoscaling | default dict).enabled }}
+  replicas: {{ $app.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+      annotations:
+        # Restart the pods when the configuration changes.
+        checksum/config: {{ toJson $.Values.config | sha256sum }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ $app.uid | default 10001 }}
+        runAsGroup: {{ $app.uid | default 10001 }}
+        fsGroup: {{ $app.uid | default 10001 }}
+        seccompProfile: {type: RuntimeDefault}
+      {{- include "atlas.waitFor" (dict "targets" (ternary $app.waitFor list $.Values.deps.enabled) "root" $) | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.image.registry }}{{ $app.image }}:{{ required "Set image.tag" $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - configMapRef:
+                name: atlas-config
+            - secretRef:
+                name: {{ include "atlas.secretName" $ }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: {{ $name }}
+            {{- range $key, $value := $app.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- if $app.port }}
+          ports:
+            - name: http
+              containerPort: {{ $app.port }}
+          {{- end }}
+          {{- if eq ($app.probes | default "") "spring" }}
+          # Spring Boot's probe groups: liveness is the app itself, readiness includes what it
+          # needs to serve requests. The startup probe allows for a slow first start.
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 5
+          {{- else if eq ($app.probes | default "") "http" }}
+          startupProbe:
+            httpGet: {path: {{ $app.healthPath }}, port: http}
+            periodSeconds: 5
+            # The AI service downloads its models on first start.
+            failureThreshold: 120
+          livenessProbe:
+            httpGet: {path: {{ $app.healthPath }}, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: {{ $app.healthPath }}, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          {{- end }}
+          resources:
+            {{- toYaml $app.resources | nindent 12 }}
+          {{- if $app.cache }}
+          volumeMounts:
+            - name: cache
+              mountPath: /home/app/.cache
+          {{- end }}
+      {{- if $app.cache }}
+      volumes:
+        - name: cache
+          {{- if $app.cache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-cache
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- end }}
+{{- if and $app.cache $app.cache.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-cache
+  labels:
+    {{- include "atlas.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $.Values.deps.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $app.cache.size }}
+{{- end }}
+{{- if $app.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atlas.labels" $ | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $app.port }}
+      targetPort: http
+{{- end }}
+{{- if ($app.autoscaling | default dict).enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "atlas.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $app.autoscaling.minReplicas }}
+  maxReplicas: {{ $app.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $app.autoscaling.cpu }}
+{{- end }}
+{{- end }}

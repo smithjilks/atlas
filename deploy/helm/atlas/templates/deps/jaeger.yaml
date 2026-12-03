@@ -1,0 +1,44 @@
+{{- if .Values.deps.jaeger.enabled }}
+{{- $selector := include "atlas.selector" (dict "name" "jaeger" "root" $) }}
+# Receives traces over OTLP/HTTP (4318), kept in memory; UI on 16686 (kubectl port-forward).
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: otlp-http, port: 4318}
+    - {name: ui, port: 16686}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+    spec:
+      containers:
+        - name: jaeger
+          image: {{ .Values.deps.jaeger.image }}
+          ports:
+            - {name: otlp-http, containerPort: 4318}
+            - {name: ui, containerPort: 16686}
+          readinessProbe:
+            httpGet: {path: /, port: ui}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 1Gi}
+{{- end }}

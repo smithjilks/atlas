@@ -1,0 +1,48 @@
+{{- if .Values.deps.enabled }}
+{{- $selector := include "atlas.selector" (dict "name" "qdrant" "root" $) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- $selector | nindent 4 }}
+  ports:
+    - {name: http, port: 6333}
+    - {name: grpc, port: 6334}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: qdrant
+  labels:
+    {{- include "atlas.labels" . | nindent 4 }}
+spec:
+  serviceName: qdrant
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+    spec:
+      containers:
+        - name: qdrant
+          image: {{ .Values.deps.qdrant.image }}
+          ports:
+            - {name: http, containerPort: 6333}
+            - {name: grpc, containerPort: 6334}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /qdrant/storage}
+  {{- include "atlas.volumeClaim" (dict "size" .Values.deps.qdrant.size "root" $) | nindent 2 }}
+{{- end }}

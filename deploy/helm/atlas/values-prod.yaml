@@ -1,0 +1,48 @@
+# Production: images from GHCR (set image.tag to the release), the stores as managed services
+# (point config at them), credentials in a Secret created outside the chart, two or more replicas
+# of the gateway and AI service scaled on CPU. Models download into each pod on start.
+
+image:
+  registry: ghcr.io/smithjilks/
+  tag: ""  # --set image.tag=<version>
+  pullPolicy: IfNotPresent
+
+existingSecret: atlas-secrets
+
+config:
+  POSTGRES_HOST: postgres.example.internal
+  REDIS_HOST: redis.example.internal
+  KAFKA_BOOTSTRAP_SERVERS: kafka.example.internal:9092
+  ATLAS_INGEST_KAFKA_BOOTSTRAP_SERVERS: kafka.example.internal:9092
+  S3_ENDPOINT: https://s3.us-east-1.amazonaws.com
+  QDRANT_URL: http://qdrant.example.internal:6333
+  MAIL_HOST: smtp.example.internal
+  MAIL_PORT: "587"
+  ATLAS_WEB_BASE_URL: https://atlas.example.com
+  ATLAS_TRACING_ENABLED: "true"
+  ATLAS_TRACING_SAMPLING: "0.1"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector.observability:4318/v1/traces
+
+apps:
+  core:
+    replicas: 2
+  gateway:
+    autoscaling: {enabled: true}
+  ai-service:
+    cache: {enabled: false}
+    autoscaling: {enabled: true}
+  ingest-worker:
+    replicas: 2
+    cache: {enabled: false}
+  web:
+    replicas: 2
+
+ingress:
+  className: nginx
+  host: atlas.example.com
+  tls:
+    - hosts: [atlas.example.com]
+      secretName: atlas-tls
+
+deps:
+  enabled: false
