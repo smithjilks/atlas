@@ -66,6 +66,10 @@ class AgentState(TypedDict, total=False):
     results: list[dict[str, Any]]
     answer: str
     stopped: str  # why the run ended early: "step_limit" or "token_budget"
+    # Set once the guard has reviewed the final answer (personal data masked, grounding checked).
+    reviewed: bool
+    leaked: bool
+    grounding: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
@@ -165,13 +169,17 @@ def build(
     return graph.compile(checkpointer=checkpointer)
 
 
-def initial_state(run_id: UUID, caller: Caller, question: str) -> AgentState:
+def initial_state(
+    run_id: UUID, caller: Caller, question: str, for_model: str | None = None
+) -> AgentState:
+    """`question` as the member wrote it (shown back to them); `for_model` as the model reads it,
+    with personal data masked."""
     return {
         "run_id": str(run_id),
         "tenant_id": str(caller.tenant_id),
         "user_id": str(caller.user_id),
         "question": question,
-        "transcript": [{"role": "user", "text": question}],
+        "transcript": [{"role": "user", "text": for_model or question}],
         "steps": 0,
         "tokens": 0,
         "sources": [],

@@ -29,6 +29,8 @@ from atlas_ai.auth import Caller, NoWorkspaceError, TokenVerifier, Unauthenticat
 from atlas_ai.config import Settings, get_settings
 from atlas_ai.conversations import ConversationNotFoundError, CoreConversations
 from atlas_ai.discovery import ConsulRegistration, outbound_address
+from atlas_ai.guard import GuardBlockedError
+from atlas_ai.guard.grounding import Grounding
 from atlas_ai.model_access import AccessDeniedError, CoreModelSettings, NotConfiguredError
 from atlas_ai.models import Failure, ModelError, ModelFactory
 
@@ -58,11 +60,20 @@ class CitationResponse(_Camel):
     snippet: str
 
 
+class GroundingResponse(_Camel):
+    checked: int
+    supported: int
+    unsupported: list[str]
+    contradicted: list[str]
+
+
 class QueryResponse(_Camel):
     answer: str
     citations: list[CitationResponse]
     model: str | None
     provider: str | None
+    # Which cited sentences their sources support; null when the check didn't run.
+    grounding: GroundingResponse | None = None
 
     @classmethod
     def of(cls, answer: Answer) -> "QueryResponse":
@@ -71,6 +82,7 @@ class QueryResponse(_Camel):
             citations=[CitationResponse.model_validate(c.to_json()) for c in answer.citations],
             model=answer.model,
             provider=answer.provider,
+            grounding=answer.grounding.to_json() if answer.grounding else None,
         )
 
 
@@ -105,6 +117,7 @@ async def _server_sent_events(events: AsyncIterator[Token | Finished]) -> AsyncI
                         "citations": [c.to_json() for c in event.answer.citations],
                         "model": event.answer.model,
                         "provider": event.answer.provider,
+                        "grounding": _grounding(event.answer.grounding),
                         "conversationId": event.conversation_id,
                         "messageId": event.message_id,
                     },
@@ -154,6 +167,8 @@ def _run_events(events) -> Iterator[str]:
                     yield _event("answer", _answer_json(event))
     except NotConfiguredError as error:
         yield _event("error", _problem_body(409, "ai_not_configured", str(error)))
+    except GuardBlockedError as error:
+        yield _event("error", _problem_body(422, "blocked_by_guard", str(error)))
     except AccessDeniedError as error:
         yield _event("error", _problem_body(403, "forbidden", str(error)))
     except ModelError as error:
@@ -182,7 +197,12 @@ def _answer_json(answer: Answered) -> dict:
         "stopped": answer.stopped,
         "steps": answer.steps,
         "tokens": answer.tokens,
+        "grounding": _grounding(answer.grounding),
     }
+
+
+def _grounding(grounding: Grounding | None) -> dict | None:
+    return grounding.to_json() if grounding else None
 
 
 def create_app(
@@ -210,7 +230,9 @@ def create_app(
         if state["answering"] is None:
             state["answering"] = _build_answering(settings)
         if state["assistant"] is None and settings.agent:
-            state["assistant"] = _build_assistant(settings, state["answering"].retriever)
+            state["assistant"] = _build_assistant(
+                settings, state["answering"].retriever, state["answering"].guard
+            )
         registration = None
         if settings.consul_enabled:
             registration = ConsulRegistration(
@@ -246,6 +268,10 @@ def create_app(
     @app.exception_handler(AccessDeniedError)
     async def denied(_: Request, error: AccessDeniedError) -> JSONResponse:
         return _problem(403, "forbidden", str(error))
+
+    @app.exception_handler(GuardBlockedError)
+    async def blocked(_: Request, error: GuardBlockedError) -> JSONResponse:
+        return _problem(422, "blocked_by_guard", str(error))
 
     @app.exception_handler(NotConfiguredError)
     async def not_configured(_: Request, error: NotConfiguredError) -> JSONResponse:
@@ -378,7 +404,7 @@ class AssistantOffError(Exception):
 class Assistant:
     """The assistant's parts: its runs, the mock Jira, sample data, and the connections they use."""
 
-    def __init__(self, settings: Settings, retriever, pool, checkpointer) -> None:
+    def __init__(self, settings: Settings, retriever, pool, checkpointer, guard=None) -> None:
         from atlas_ai.agent.documents import DocumentSearchTool
         from atlas_ai.agent.graph import Limits
         from atlas_ai.agent.jira import CreateTicketTool, MockJira
@@ -394,9 +420,9 @@ class Assistant:
         self._model_settings = CoreModelSettings(settings.core_url, settings.service_token)
         self.toolbox = Toolbox(
             [
-                DocumentSearchTool(retriever),
+                DocumentSearchTool(retriever, guard),
                 SqlTool(settings.reader_conninfo, settings.agent_max_rows),
-                WebSearchTool(settings.tavily_api_key),
+                WebSearchTool(settings.tavily_api_key, guard=guard),
                 CreateTicketTool(self.jira),
             ]
         )
@@ -410,6 +436,7 @@ class Assistant:
             self.toolbox,
             checkpointer,
             Limits(settings.agent_max_steps, settings.agent_token_budget),
+            guard,
         )
 
     def search_key(self, who: Caller) -> str | None:
@@ -434,7 +461,7 @@ class Assistant:
             self._pool.close()
 
 
-def _build_assistant(settings: Settings, retriever) -> Assistant:
+def _build_assistant(settings: Settings, retriever, guard=None) -> Assistant:
     """Migrates the assistant's schemas and opens the checkpointer's connection pool."""
     from langgraph.checkpoint.postgres import PostgresSaver
     from psycopg.rows import dict_row
@@ -458,7 +485,7 @@ def _build_assistant(settings: Settings, retriever) -> Assistant:
     )
     checkpointer = PostgresSaver(pool)
     checkpointer.setup()
-    return Assistant(settings, retriever, pool, checkpointer)
+    return Assistant(settings, retriever, pool, checkpointer, guard)
 
 
 def _build_answering(settings: Settings) -> QuestionAnswering:
@@ -474,6 +501,12 @@ def _build_answering(settings: Settings) -> QuestionAnswering:
             settings.neo4j_url, auth=(settings.neo4j_user, settings.neo4j_password)
         )
     retriever = build_retriever(settings, QdrantClient(url=settings.qdrant_url), graph)
+    guard = None
+    if settings.guard:
+        from atlas_ai.guard.audit import CoreGuardAudit
+        from atlas_ai.guard.factory import build_guard
+
+        guard = build_guard(settings, CoreGuardAudit(settings.core_url, settings.service_token))
     return QuestionAnswering(
         CoreModelSettings(settings.core_url, settings.service_token),
         retriever,
@@ -483,6 +516,7 @@ def _build_answering(settings: Settings) -> QuestionAnswering:
             settings.allowed_ollama_hosts,
         ),
         CoreConversations(settings.core_url, settings.service_token, settings.history_messages),
+        guard,
     )
 
 

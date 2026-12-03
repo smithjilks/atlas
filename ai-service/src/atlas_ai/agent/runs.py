@@ -15,6 +15,8 @@ from atlas_ai.agent.graph import AgentState, Limits
 from atlas_ai.agent.tools import Toolbox, ToolContext
 from atlas_ai.auth import Caller
 from atlas_ai.citations import Citation, cite
+from atlas_ai.guard import Guard
+from atlas_ai.guard.grounding import Grounding
 from atlas_ai.model_access import ModelSettings
 from atlas_ai.models import ModelFactory
 
@@ -55,6 +57,7 @@ class Answered:
     stopped: str | None = None
     steps: int = 0
     tokens: int = 0
+    grounding: Grounding | None = None
 
 
 Event = Started | Activity | ApprovalNeeded | Answered
@@ -79,18 +82,23 @@ class AgentRuns:
         toolbox: Toolbox,
         checkpointer: BaseCheckpointSaver,
         limits: Limits | None = None,
+        guard: Guard | None = None,
     ) -> None:
         self._settings = settings
         self._factory = factory
         self._toolbox = toolbox
         self._checkpointer = checkpointer
         self._limits = limits or Limits()
+        self._guard = guard
 
     def start(self, caller: Caller, question: str) -> Iterator[Event]:
+        """Raises GuardBlockedError, before the run starts, for a question the guard refuses."""
+        question = question.strip()
+        for_model = self._guard.check_question(caller, question) if self._guard else question
         run_id = uuid4()
         yield Started(str(run_id))
         yield from self._drive(
-            caller, run_id, agent_graph.initial_state(run_id, caller, question.strip())
+            caller, run_id, agent_graph.initial_state(run_id, caller, question, for_model)
         )
 
     def resume(self, caller: Caller, run_id: UUID, approved: bool) -> Iterator[Event]:
@@ -131,6 +139,8 @@ class AgentRuns:
             yield ApprovalNeeded(snapshot.interrupts[0].value)
             return
         state: AgentState = snapshot.values
+        if self._guard and not state.get("reviewed"):
+            state = self._review(compiled, config, caller, state)
         answered = self._answered(state)
         logger.info(
             "Assistant run %s for tenant %s: %d steps, %d tokens, %d tool calls, %.0f ms%s",
@@ -143,6 +153,22 @@ class AgentRuns:
             f", stopped at {answered.stopped}" if answered.stopped else "",
         )
         yield answered
+
+    def _review(self, compiled, config, caller: Caller, state: AgentState) -> AgentState:
+        """Runs the output guard once on the final answer and keeps the result with the run."""
+        reviewed = self._guard.review_answer(
+            caller, state.get("answer", ""), agent_graph.passages(state)
+        )
+        compiled.update_state(
+            config,
+            {
+                "answer": reviewed.text,
+                "reviewed": True,
+                "leaked": reviewed.leaked,
+                "grounding": reviewed.grounding.to_json() if reviewed.grounding else None,
+            },
+        )
+        return compiled.get_state(config).values
 
     def _snapshot(self, caller: Caller, run_id: UUID):
         compiled = agent_graph.build(None, self._toolbox, None, self._checkpointer, self._limits)
@@ -157,10 +183,12 @@ class AgentRuns:
     @staticmethod
     def _answered(state: AgentState) -> Answered:
         cited = cite(state.get("answer", ""), agent_graph.passages(state))
+        grounding = state.get("grounding")
         return Answered(
             cited.text,
-            cited.citations,
+            [] if state.get("leaked") else cited.citations,
             state.get("stopped"),
             state.get("steps", 0),
             state.get("tokens", 0),
+            Grounding.from_json(grounding) if grounding else None,
         )

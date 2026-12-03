@@ -124,6 +124,29 @@ citations, steps and tokens), or `approval` when it wants to change something.
   member's Atlas token as a bearer token; it decides the workspace. The ticket tool is marked as
   not read-only, so MCP clients ask their user before calling it.
 
+## Guardrails
+
+Every question, excerpt, web result and answer passes through `atlas_ai/guard` (all local models on
+CPU, no per-request cost). See [the threat model](../docs/threat-model.md) for what each layer is
+for and what it doesn't cover.
+
+- **Questions**: injection rules, then the ProtectAI DeBERTa classifier (score ≥ 0.9). A blocked
+  question gets a 422 `blocked_by_guard` and never reaches the model. Identifiers a member pastes
+  (cards, bank accounts, national ids, emails, phone numbers) are masked by Presidio before the
+  question goes to the workspace's provider.
+- **Excerpts and web results**: the same rules, and the classifier at a stricter 0.999 (policy
+  text such as "passwords must be 14 characters" reads as an instruction more often). A flagged
+  one is withheld from the model; the assistant's step says how many were.
+- **Answers**: financial and national ids are masked (streamed answers a sentence at a time); an
+  answer reciting the system prompt is replaced; each cited sentence is checked against its
+  sources by an NLI cross-encoder, and unsupported ones are listed under the answer (flagged, not
+  blocked).
+- **Audit**: blocks and withholds are sent to core (`/internal/tenants/{id}/guard-events`), and
+  admins see them under Settings → Blocked requests.
+
+The eval's `test_redteam.py` gates the injection layers: ≥ 95% of the 50 attacks in
+`eval/redteam/redteam.jsonl` blocked, ≤ 2% of the golden questions and corpus excerpts flagged.
+
 ## Service discovery
 
 On startup the service registers with Consul (`ai-service`, an HTTP check on `/health` every 5
@@ -160,6 +183,11 @@ Environment variables (or the repo-root `.env`):
 | `POSTGRES_AGENT_READER_USER` / `POSTGRES_AGENT_READER_PASSWORD` | `atlas_agent_reader` / empty |
 | `ATLAS_AI_AGENT_MAX_STEPS` / `ATLAS_AI_AGENT_TOKEN_BUDGET` / `ATLAS_AI_AGENT_MAX_ROWS` | `8` / `60000` / `50` |
 | `TAVILY_API_KEY` | empty (web search only with a workspace's own key) |
+| `ATLAS_AI_GUARD` | `true` (all guardrails) |
+| `ATLAS_AI_GUARD_INJECTION_MODEL` (empty: rules only) | `protectai/deberta-v3-base-prompt-injection-v2` |
+| `ATLAS_AI_GUARD_INJECTION_THRESHOLD` / `ATLAS_AI_GUARD_EXCERPT_INJECTION_THRESHOLD` | `0.9` / `0.999` |
+| `ATLAS_AI_GUARD_NLI_MODEL` (empty: no grounding check) / `ATLAS_AI_GUARD_GROUNDING_THRESHOLD` | `cross-encoder/nli-deberta-v3-xsmall` / `0.5` |
+| `ATLAS_AI_GUARD_PII` | `true` (Presidio masking) |
 | `ATLAS_AI_CONSUL_ENABLED` | `true` |
 | `CONSUL_HOST` / `CONSUL_PORT` | `localhost` / `8500` |
 | `ATLAS_AI_ADVERTISE_HOST` | this machine's outbound address |
