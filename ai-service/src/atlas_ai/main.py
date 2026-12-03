@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from starlette.concurrency import run_in_threadpool
 
+from atlas_ai.agent import mcp_server
 from atlas_ai.agent.runs import (
     Activity,
     AgentRuns,
@@ -196,6 +197,11 @@ def create_app(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     state: dict = {"answering": answering, "verifier": verifier, "assistant": assistant}
+    mcp = mcp_server.build(
+        lambda: state["verifier"],
+        lambda: assistant_for().toolbox,
+        lambda who: assistant_for().search_key(who),
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -216,7 +222,8 @@ def create_app(
             )
             registration.register()
         try:
-            yield
+            async with mcp.session_manager.run():
+                yield
         finally:
             if registration:
                 registration.deregister()
@@ -360,6 +367,7 @@ def create_app(
             for t in assistant_for().jira.list(who.tenant_id)
         ]
 
+    app.mount("/api/agent/mcp", mcp_server.http_app(mcp))
     return app
 
 

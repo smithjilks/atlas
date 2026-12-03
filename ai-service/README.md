@@ -1,11 +1,12 @@
 # ai-service
 
-FastAPI service that owns all AI logic: retrieval, prompting and generation (agents come later).
+FastAPI service that owns all AI logic: retrieval, prompting, generation and the assistant (an
+agent with tools, also served over MCP).
 
 ```bash
 uv sync
 uv run atlas-ai       # serves on :8000 and registers with Consul as ai-service
-uv run pytest         # retrieval and discovery tests start Qdrant and Consul in Docker
+uv run pytest         # retrieval, discovery and assistant tests start Qdrant, Consul and Postgres in Docker
 ```
 
 ## Answering a question
@@ -97,6 +98,32 @@ data: {"answer":"Everyone gets 25 days [1].","citations":[...],"model":"...","pr
   generating), and the turn isn't saved.
 - The time to the first token is logged with every answer.
 
+## The assistant
+
+`POST /api/agent/runs` runs an agent (LangGraph, `atlas_ai/agent/`) on a request and streams what
+it does as server-sent events: `run` (its id), an `activity` per tool call, then `answer` (with
+citations, steps and tokens), or `approval` when it wants to change something.
+
+- **Tools.** `search_documents` (the same retrieval as Ask, excerpts numbered across the run),
+  `query_company_data` (read-only SQL), `search_web` (Tavily: the workspace's key from Settings,
+  else `TAVILY_API_KEY`; not offered without either) and `create_jira_ticket` (a stand-in Jira,
+  table `agent.tickets`).
+- **Limits.** At most 8 model turns and 60,000 tokens a run; past either it stops and says so.
+- **Approval.** Write tools pause the run (a LangGraph interrupt). The run is checkpointed in
+  Postgres, so `POST /api/agent/runs/{id}/decision` (`{"approved": true|false}`) resumes it on any
+  instance; only the member who started it can see or decide it.
+- **SQL safety.** The query is parsed (sqlglot): one SELECT, only `company.people`,
+  `leave_balances`, `expenses` and `incidents`, no `pg_*`/settings functions, no locks. It runs as
+  `atlas_agent_reader` (SELECT on the company schema only, read-only transactions, 5 s timeout) with
+  row-level security keyed on the workspace, and at most 50 rows come back.
+- **Sample data.** `POST /api/agent/sample-data` (admins) loads a small fictional company into the
+  workspace; `make seed` does it for the seeded workspaces. The schemas are migrated on startup
+  (yoyo, `agent/migrations`); the roles come from `infra/postgres/init/40-agent.sh` (run
+  `make agent-setup` once on a database created before it).
+- **MCP.** The same tools are served at `/api/agent/mcp/` (streamable HTTP, stateless). Send the
+  member's Atlas token as a bearer token; it decides the workspace. The ticket tool is marked as
+  not read-only, so MCP clients ask their user before calling it.
+
 ## Service discovery
 
 On startup the service registers with Consul (`ai-service`, an HTTP check on `/health` every 5
@@ -127,6 +154,12 @@ Environment variables (or the repo-root `.env`):
 | `NEO4J_USER` / `NEO4J_PASSWORD` | `neo4j` / empty |
 | `ATLAS_AI_MAX_ANSWER_TOKENS` | `2048` |
 | `ATLAS_AI_OLLAMA_ALLOWED_HOSTS` | `localhost,127.0.0.1,host.docker.internal,ollama` |
+| `ATLAS_AI_AGENT` | `true` (the assistant and its endpoints) |
+| `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DB` | `localhost` / `5432` / `atlas` |
+| `POSTGRES_AGENT_USER` / `POSTGRES_AGENT_PASSWORD` | `atlas_agent` / empty |
+| `POSTGRES_AGENT_READER_USER` / `POSTGRES_AGENT_READER_PASSWORD` | `atlas_agent_reader` / empty |
+| `ATLAS_AI_AGENT_MAX_STEPS` / `ATLAS_AI_AGENT_TOKEN_BUDGET` / `ATLAS_AI_AGENT_MAX_ROWS` | `8` / `60000` / `50` |
+| `TAVILY_API_KEY` | empty (web search only with a workspace's own key) |
 | `ATLAS_AI_CONSUL_ENABLED` | `true` |
 | `CONSUL_HOST` / `CONSUL_PORT` | `localhost` / `8500` |
 | `ATLAS_AI_ADVERTISE_HOST` | this machine's outbound address |
