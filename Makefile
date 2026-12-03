@@ -14,10 +14,11 @@ HAS_WEB       := $(wildcard web/package.json)
         test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test \
         train-pairs train reindex reindex-status reindex-promote reindex-rollback reindex-retire \
         test-java lint-java fmt-java \
-        test-web lint-web fmt-web
+        test-web lint-web fmt-web \
+        k8s-up k8s-deploy k8s-down k8s-lint
 
 help: ## List available commands
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-17s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-17s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ## ---------- Infrastructure ----------
 
@@ -180,3 +181,32 @@ ifneq ($(HAS_WEB),)
 else
 	@echo "==> web not generated yet, skipping"
 endif
+
+## ---------- Kubernetes (local, k3d) ----------
+
+# Always the k3d cluster's own context, never whatever kubectl currently points at.
+K8S_CLUSTER := atlas
+K8S_CONTEXT := k3d-$(K8S_CLUSTER)
+K8S_NS      := atlas
+CHART       := deploy/helm/atlas
+APP_IMAGES  := $(addprefix atlas-,$(addsuffix :dev,$(APPS)))
+
+k8s-up: ## Create a local k3d cluster (web on http://atlas.localhost:8088) and deploy Atlas to it
+	k3d cluster get $(K8S_CLUSTER) > /dev/null 2>&1 \
+	  || k3d cluster create $(K8S_CLUSTER) --agents 1 -p "8088:80@loadbalancer" --wait
+	$(MAKE) k8s-deploy
+
+k8s-deploy: ## Build the images, load them into the k3d cluster and install or upgrade the chart
+	$(COMPOSE) build $(APPS)
+	k3d image import -c $(K8S_CLUSTER) $(APP_IMAGES)
+	helm upgrade --install atlas $(CHART) --kube-context $(K8S_CONTEXT) \
+	  --namespace $(K8S_NS) --create-namespace -f $(CHART)/values-dev.yaml \
+	  --wait --timeout 20m
+	@echo "Atlas: http://atlas.localhost:8088  Traces: kubectl --context $(K8S_CONTEXT) -n $(K8S_NS) port-forward svc/jaeger 16686"
+
+k8s-down: ## Delete the local k3d cluster and everything in it
+	k3d cluster delete $(K8S_CLUSTER)
+
+k8s-lint: ## Lint the Helm chart and render it with the dev and prod values
+	helm lint $(CHART) -f $(CHART)/values-dev.yaml
+	helm lint $(CHART) -f $(CHART)/values-prod.yaml --set image.tag=lint
