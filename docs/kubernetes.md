@@ -36,9 +36,11 @@ several GB of memory, so stop one (`make down`) before starting the other.
 - Probes:
   - gateway and core use Spring Boot's liveness and readiness groups;
   - the AI service and the web app use an HTTP check;
-  - a startup probe allows the AI service up to ten minutes to download its models on first
+  - a startup probe allows the AI service up to 20 minutes (`startupSeconds`) to download its models on first
     start.
 - Each pod waits in an init container until the stores it needs accept connections.
+- Service links are off (`enableServiceLinks: false`). Kubernetes would otherwise set
+  `CORE_PORT=tcp://…`-style variables for every Service, which clash with Atlas's own settings.
 - Pods run as non-root (UID 10001; the web app as 1000), with no privilege escalation and every
   capability dropped.
 - The gateway and AI service scale on CPU (a HorizontalPodAutoscaler at 70%) when

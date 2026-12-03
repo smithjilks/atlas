@@ -9,6 +9,9 @@ image:
 config:
   ATLAS_WEB_BASE_URL: http://atlas.localhost:8088
   ATLAS_TRACING_ENABLED: "true"
+  # A workspace may choose an Ollama (or a stand-in) on this machine: k3d names it host.k3d.internal.
+  ATLAS_AI_OLLAMA_ALLOWED_HOSTS: localhost,127.0.0.1,host.k3d.internal,ollama
+  ATLAS_INGEST_OLLAMA_ALLOWED_HOSTS: localhost,127.0.0.1,host.k3d.internal,ollama
 
 ingress:
   className: traefik

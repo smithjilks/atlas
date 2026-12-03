@@ -76,6 +76,8 @@ apps:
     waitFor: [postgres:5432, qdrant:6333, redis:6379, core:8081]
     probes: http
     healthPath: /health
+    # First start downloads the embedding, re-ranking and guard models (over 1 GB).
+    startupSeconds: 1200
     env:
       ATLAS_AI_PORT: "8000"
     # Embedding, re-ranking and guard models are downloaded on first start into this cache.
