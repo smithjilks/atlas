@@ -71,6 +71,33 @@ it on the whole stack in CI. A local run had 10 virtual users for 30 s against t
 per-workspace limit is tested in the gateway's tests: members of one workspace share a single
 bucket.
 
+To load the services rather than the limits, the limits were raised (`ATLAS_QUERY_*` and
+`ATLAS_WORKSPACE_QUERY_*` at 1000) for these runs. They used Docker Compose on one laptop (24
+cores), the stand-in model, the seeded Northwind Traders workspace and the test's 12 questions,
+each user pausing 1–3 s between questions:
+
+| Users | Answers per second | Median | p95 | Errors |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 9.3 | 71 ms | 142 ms | 0 |
+| 60 | 23.6 | 358 ms | 1.03 s | 0 |
+
+The AI service is the bottleneck: at 60 users it used about 8 cores while the gateway and core
+used under one each. Every question runs the injection classifier and is embedded for the cache
+lookup, even when the answer is cached. Two changes came from these runs:
+
+- **Four PyTorch threads per model call** (`OMP_NUM_THREADS=4` in the image). Model calls run
+  side by side on the request thread pool, and each used every core, so they competed. At 60
+  users, the median fell from 0.80 s to 0.46 s and p95 from 1.94 s to 1.21 s. One thread and
+  eight were both slower than four.
+- **One missed health check is tolerated.** A 60-user burst right after a restart held up
+  `/health` past its 2 s deadline once. Consul then marked the only instance critical, and the
+  gateway answered "no servers" for about 3 seconds (4–6% of a one-minute run). Consul now marks
+  an instance critical after two failed checks.
+
+What this doesn't show: a real model adds seconds to every answer that isn't cached, and the
+first requests after a JVM starts are slow. Right after the stack starts, the first answers took
+up to 14 s while the gateway and core warmed up.
+
 ## How it works
 
 - **The cache** lives in Redis 8 vector sets. There is one set per workspace, settings (main
