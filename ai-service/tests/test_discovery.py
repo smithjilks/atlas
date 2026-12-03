@@ -9,13 +9,18 @@ import httpx2 as httpx
 from atlas_ai.discovery import ConsulRegistration
 
 
-def health_server(status: int) -> ThreadingHTTPServer:
+def health_server(status: int, fail_call: int | None = None) -> ThreadingHTTPServer:
+    """Answers every check with `status`, except check number `fail_call`, which gets a 503."""
+    calls = 0
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args) -> None:
             pass
 
         def do_GET(self) -> None:
-            self.send_response(status)
+            nonlocal calls
+            calls += 1
+            self.send_response(503 if calls == fail_call else status)
             self.end_headers()
             self.wfile.write(b'{"status": "UP"}')
 
@@ -61,3 +66,25 @@ def test_only_instances_passing_their_health_check_are_offered(consul_url: str) 
         failing.shutdown()
 
     assert passing(consul_url, "ai-service-test") == []
+
+
+def test_an_instance_that_misses_one_check_stays_offered(consul_url: str) -> None:
+    server = health_server(200, fail_call=3)
+    instance = ConsulRegistration(
+        consul_url,
+        "ai-service-blip",
+        "host.docker.internal",
+        server.server_address[1],
+        check_interval="1s",
+    )
+    try:
+        instance.register()
+        wait_until(lambda: passing(consul_url, "ai-service-blip") == [instance.instance_id])
+        # Checks 2 to 6 (the third fails): offered throughout.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            assert passing(consul_url, "ai-service-blip") == [instance.instance_id]
+            time.sleep(0.2)
+    finally:
+        instance.deregister()
+        server.shutdown()
