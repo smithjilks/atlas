@@ -84,6 +84,9 @@ export type AiSettings = {
   baseUrl: string | null
   hasApiKey: boolean
   apiKeyHint: string | null
+  /** The workspace's own web search key, for the assistant. */
+  hasSearchKey: boolean
+  searchKeyHint: string | null
   updatedAt: string
 }
 
@@ -124,4 +127,31 @@ export type ConversationMessage = {
 
 export type Conversation = ConversationSummary & {
   messages: ConversationMessage[]
+}
+
+/** One tool call in an assistant run, as the member sees it. */
+export type AgentActivity = {
+  callId: string
+  tool: string
+  arguments: Record<string, unknown>
+  status: "done" | "failed" | "declined" | "waiting"
+  summary: string
+}
+
+export type AgentAnswer = {
+  answer: string
+  citations: Citation[]
+  /** Why the run ended early, if it did. */
+  stopped: "step_limit" | "token_budget" | null
+  steps: number
+  tokens: number
+}
+
+/** A ticket in the mock Jira the assistant files into. */
+export type AgentTicket = {
+  key: string
+  summary: string
+  description: string
+  priority: "Low" | "Medium" | "High"
+  createdAt: string
 }

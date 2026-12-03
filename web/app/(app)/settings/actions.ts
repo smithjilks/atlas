@@ -80,3 +80,50 @@ export async function clearModelSettings(): Promise<ActionResult> {
   revalidatePath("/settings")
   return result
 }
+
+const searchKeySchema = z.object({
+  searchKey: z
+    .string()
+    .trim()
+    .min(1, { error: "Enter your Tavily API key" })
+    .max(200, { error: "Keys are at most 200 characters" }),
+})
+
+export type SearchKeyState = FormState & { saved?: AiSettings }
+
+/** Gives the assistant web search with the workspace's own Tavily key. */
+export async function saveSearchKey(
+  _: SearchKeyState,
+  formData: FormData
+): Promise<SearchKeyState> {
+  const parsed = searchKeySchema.safeParse(formValues(formData, ["searchKey"]))
+  if (!parsed.success) {
+    return invalid(parsed.error, {})
+  }
+  try {
+    const saved = await api<AiSettings>("/api/ai-settings/search-key", {
+      method: "PUT",
+      body: { apiKey: parsed.data.searchKey },
+    })
+    revalidatePath("/settings")
+    return { saved }
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.status !== 401
+    ) {
+      return { formError: error.message }
+    }
+    throw error
+  }
+}
+
+/** Removes the workspace's search key; web search falls back to the server's, if it has one. */
+export async function clearSearchKey(): Promise<ActionResult> {
+  const result = await attempt(() =>
+    api("/api/ai-settings/search-key", { method: "DELETE" })
+  )
+  revalidatePath("/settings")
+  return result
+}

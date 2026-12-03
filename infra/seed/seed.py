@@ -3,6 +3,8 @@
 Signs in as a seed user (signing up the first time), makes sure it has one workspace per folder
 under documents/, uploads each folder's files to its workspace, and waits until the worker has
 finished with them. Running it again uploads nothing new: files already in a workspace are skipped.
+Each workspace also gets the assistant's sample company records (people, leave, expenses,
+incidents), unless it has them already.
 
     python3 infra/seed/seed.py        # or: make seed
 
@@ -124,6 +126,9 @@ def main() -> int:
         for filename, status in sorted(statuses.items()):
             print(f"  {status:<9} {name}/{filename}")
             ok = ok and status == "PARSED"
+        if not call("GET", "/api/agent/sample-data", scoped)["loaded"]:
+            rows = call("POST", "/api/agent/sample-data", scoped)["rows"]
+            print(f"  loaded sample company data: {rows}")
         print(f"{name}: {tenant_id}")
     print(f"\nSign in to the web app as {EMAIL} to browse them, or search from ingest-worker/:")
     print('  uv run atlas-search --tenant <workspace id> "How many days of leave do we get?"')

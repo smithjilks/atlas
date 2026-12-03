@@ -6,6 +6,7 @@ import {
   Mail,
   MessageSquareText,
   Settings,
+  Sparkles,
   Users,
   type LucideIcon,
 } from "lucide-react"
@@ -46,6 +47,7 @@ export function AppSidebar({
   const main: NavItem[] = [
     { href: "/", label: "Home", icon: House },
     { href: "/ask", label: "Ask", icon: MessageSquareText },
+    { href: "/assistant", label: "Assistant", icon: Sparkles },
     { href: "/documents", label: "Documents", icon: FileText },
   ]
   const team: NavItem[] = [
