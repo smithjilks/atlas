@@ -30,6 +30,9 @@ spec:
       labels:
         {{- $selector | nindent 8 }}
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       containers:
         - name: jaeger
           image: {{ .Values.deps.jaeger.image }}

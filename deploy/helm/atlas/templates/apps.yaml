@@ -23,6 +23,9 @@ spec:
         # Restart the pods when the configuration changes.
         checksum/config: {{ toJson $.Values.config | sha256sum }}
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: {{ $app.uid | default 10001 }}
@@ -68,11 +71,11 @@ spec:
             httpGet: {path: /actuator/health/readiness, port: http}
             periodSeconds: 5
           {{- else if eq ($app.probes | default "") "http" }}
+          # startupSeconds: how long a first start may take (the AI service downloads its models).
           startupProbe:
             httpGet: {path: {{ $app.healthPath }}, port: http}
             periodSeconds: 5
-            # The AI service downloads its models on first start.
-            failureThreshold: 120
+            failureThreshold: {{ div ($app.startupSeconds | default 300) 5 }}
           livenessProbe:
             httpGet: {path: {{ $app.healthPath }}, port: http}
             periodSeconds: 10

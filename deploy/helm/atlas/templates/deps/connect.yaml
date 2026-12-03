@@ -38,12 +38,17 @@ spec:
       labels:
         {{- $selector | nindent 8 }}
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       {{- include "atlas.waitFor" (dict "targets" (list "kafka:9092" "postgres:5432") "root" $) | nindent 6 }}
       containers:
         - name: connect
           image: {{ .Values.deps.connect.image }}
           env:
             - {name: BOOTSTRAP_SERVERS, value: "kafka:9092"}
+            # The image's default heap (2 GB) is more than the memory limit allows.
+            - {name: HEAP_OPTS, value: "-Xms256m -Xmx768m"}
             - {name: GROUP_ID, value: atlas-connect}
             - {name: CONFIG_STORAGE_TOPIC, value: atlas.connect.configs}
             - {name: OFFSET_STORAGE_TOPIC, value: atlas.connect.offsets}
@@ -79,6 +84,9 @@ spec:
   backoffLimit: 10
   template:
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       restartPolicy: OnFailure
       containers:
         - name: register

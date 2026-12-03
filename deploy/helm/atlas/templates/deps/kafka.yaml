@@ -30,6 +30,9 @@ spec:
       labels:
         {{- $selector | nindent 8 }}
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       securityContext:
         fsGroup: 1000
       containers:
@@ -75,6 +78,9 @@ spec:
   backoffLimit: 10
   template:
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       restartPolicy: OnFailure
       containers:
         - name: create-topics

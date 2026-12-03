@@ -30,6 +30,9 @@ spec:
       labels:
         {{- $selector | nindent 8 }}
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       securityContext:
         fsGroup: 10001
       containers:
@@ -66,6 +69,9 @@ spec:
   backoffLimit: 10
   template:
     spec:
+      # No *_PORT/*_HOST variables per Service: they would clash with Atlas settings such
+      # as CORE_PORT and GATEWAY_PORT. Services are found by DNS name.
+      enableServiceLinks: false
       restartPolicy: OnFailure
       containers:
         - name: create-bucket
@@ -82,7 +88,8 @@ spec:
           command:
             - /bin/sh
             - -c
-            - >
-              aws --endpoint-url http://object-store:9000 s3api head-bucket --bucket "$BUCKET" 2>/dev/null
-              || aws --endpoint-url http://object-store:9000 s3api create-bucket --bucket "$BUCKET"
+            - |
+              until aws --endpoint-url http://object-store:9000 s3api list-buckets > /dev/null 2>&1; do sleep 3; done
+              aws --endpoint-url http://object-store:9000 s3api head-bucket --bucket "$BUCKET" 2>/dev/null \
+                || aws --endpoint-url http://object-store:9000 s3api create-bucket --bucket "$BUCKET"
 {{- end }}
