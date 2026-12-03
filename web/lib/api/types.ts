@@ -87,7 +87,45 @@ export type AiSettings = {
   /** The workspace's own web search key, for the assistant. */
   hasSearchKey: boolean
   searchKeyHint: string | null
+  /** A cheaper model on the same provider and key, for simple questions. */
+  fastModel: string | null
+  /** Another provider, used when the main one is down or rate limited. */
+  fallbackProvider: AiProvider | null
+  fallbackModel: string | null
+  fallbackBaseUrl: string | null
+  hasFallbackKey: boolean
+  fallbackKeyHint: string | null
   updatedAt: string
+}
+
+/** Which model answered: the main one, the fast one, the fallback provider, or the cache. */
+export type UsageRoute = "main" | "fast" | "fallback" | "cache"
+
+export type UsageDay = {
+  day: string
+  answers: number
+  cached: number
+  inputTokens: number
+  outputTokens: number
+  /** Null when no answer that day had a known price. */
+  costUsd: number | null
+}
+
+export type UsageByModel = {
+  route: UsageRoute
+  provider: AiProvider | null
+  model: string | null
+  answers: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number | null
+}
+
+export type UsageSummary = {
+  days: number
+  perDay: UsageDay[]
+  perModel: UsageByModel[]
+  latency: { p50Ms: number | null; p95Ms: number | null }
 }
 
 /** A source an answer cites as [number]. */
