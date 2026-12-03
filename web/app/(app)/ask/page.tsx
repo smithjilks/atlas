@@ -52,8 +52,6 @@ export default async function AskPage({
           />
         </aside>
         <Chat
-          // A different conversation is a fresh chat.
-          key={currentId ?? "new"}
           workspaceName={session.tenant.name}
           canManageSettings={can(session, "SETTINGS_MANAGE")}
           configured={Boolean(settings)}

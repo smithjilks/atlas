@@ -35,17 +35,37 @@ test.describe("ask", () => {
     const code = await setUpModelAndDocument(page)
 
     await page.getByRole("link", { name: "Ask", exact: true }).click()
+    // Hold back the page's refresh after the answer is saved until a source is open, so it always
+    // lands while one is.
+    let sourceOpened: () => void = () => {}
+    const opened = new Promise<void>((resolve) => (sourceOpened = resolve))
+    await page.route("**/ask?c=*", async (route) => {
+      if (route.request().headers()["rsc"]) {
+        await opened
+      }
+      await route.continue()
+    })
     await ask(page, "What is the door code for the server room?")
     const firstChip = page.getByRole("button", {
       name: "Source 1: door-codes.pdf",
     })
     await expect(firstChip).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText(code).first()).toBeVisible()
-    // The conversation gets an address once the answer is saved, so a refresh reopens it. Wait
-    // for it before opening a source: the page re-renders at that moment and would close it.
-    await expect(page).toHaveURL(/\/ask\?c=[0-9a-f-]{36}$/)
     await firstChip.click()
-    await expect(page.getByRole("dialog").getByText(code)).toBeVisible()
+    const source = page.getByRole("dialog").getByText(code)
+    await expect(source).toBeVisible()
+    sourceOpened()
+    // Once saved, the conversation gets an address (so a refresh reopens it) and joins the list,
+    // and the source opened meanwhile stays open.
+    await expect(page).toHaveURL(/\/ask\?c=[0-9a-f-]{36}$/)
+    await expect(
+      page
+        .getByRole("navigation", { name: "Conversations" })
+        .getByRole("link", {
+          name: "What is the door code for the server room?",
+        })
+    ).toBeVisible()
+    await expect(source).toBeVisible()
     await page.keyboard.press("Escape")
 
     await ask(page, "How often does it change?")
@@ -69,6 +89,14 @@ test.describe("ask", () => {
         .getByRole("navigation", { name: "Conversations" })
         .getByRole("link", { name: /What is the door code/ })
     ).toHaveAttribute("aria-current", "page")
+
+    // A new conversation starts empty, and the list opens the earlier one again.
+    const list = page.getByRole("navigation", { name: "Conversations" })
+    await list.getByRole("link", { name: "New conversation" }).click()
+    await expect(page).toHaveURL(/\/ask$/)
+    await expect(page.getByText("How often does it change?")).toHaveCount(0)
+    await list.getByRole("link", { name: /What is the door code/ }).click()
+    await expect(page.getByText("How often does it change?")).toBeVisible()
   })
 
   test("stopping an answer ends it and keeps nothing", async ({ browser }) => {
