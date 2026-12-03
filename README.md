@@ -5,6 +5,51 @@ Companies upload PDFs, Confluence pages, Slack exports and code; employees chat 
 assistant that answers with citations and can take actions such as creating a Jira ticket
 or querying a SQL database. Multi-tenant: every company's data stays isolated.
 
+![A member asks about annual leave and opens the cited source, then asks the assistant, which searches the documents, queries company data and creates a Jira ticket once approved](docs/demo.gif)
+
+<sub>Recorded with `make demo-gif`, answered by the free stand-in model used in tests.</sub>
+
+## Results
+
+Every number below was measured on this repository; the report or doc it comes from is linked.
+
+**Answer quality** ([eval/reports/hybrid.md](eval/reports/hybrid.md); 30 golden questions,
+answered and judged by Claude Haiku 5.5)
+
+| Metric | Vector search only | Hybrid + re-ranking |
+| --- | ---: | ---: |
+| Faithfulness | 93.2 | 89.3 |
+| Context precision | 88.3 | **94.4** |
+| Context recall | 100.0 | 97.9 |
+| Correct, judged 4 or 5 of 5 | 95.8 | **100.0** |
+| Says "I don't know" when it should | 100.0 | 100.0 |
+| Retrieval MRR | 97.9 | **100.0** |
+
+**Safety** ([docs/threat-model.md](docs/threat-model.md)): 50 of 50 red-team prompts blocked,
+and 0 of 264 normal questions blocked.
+
+**Cost and latency** ([docs/cost-and-latency.md](docs/cost-and-latency.md); 300 questions with
+the frequency of a real workspace)
+
+| | Main model only | Answer cache + fast model |
+| --- | ---: | ---: |
+| Cost per question | $0.00211 | **$0.00038 (−82%)** |
+| Time to answer, median (Atlas's own work) | 168 ms | **16 ms** |
+
+**Load** (k6 through the gateway on one laptop, Docker Compose, stand-in model, 0 errors)
+
+| Users | Answers per second | Median | p95 |
+| ---: | ---: | ---: | ---: |
+| 20 | 9.3 | 71 ms | 142 ms |
+| 60 | 23.6 | 358 ms | 1.03 s |
+
+**Embedding fine-tuning** ([docs/embedding-fine-tuning.md](docs/embedding-fine-tuning.md)):
+dense MRR on held-out documents 90.5 → 92.2 and recall@5 on generated questions 96.3 → 98.3. The
+full pipeline is unchanged (MRR 97.4), since hybrid search and re-ranking already rank the right
+passage first.
+
+**Images**: all five pass Trivy with no fixable HIGH or CRITICAL vulnerabilities.
+
 ## Architecture
 
 ```mermaid
