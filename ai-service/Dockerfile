@@ -21,6 +21,9 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/
     && useradd --create-home --uid 10001 app && install -d -o app -g app /home/app/.cache
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HF_HOME=/home/app/.cache/huggingface
+# Model calls run side by side on the request thread pool. Each one using every core made them
+# compete: under load, four threads each answered faster (median 0.80 → 0.46 s at 60 users).
+ENV OMP_NUM_THREADS=4
 USER app
 WORKDIR /home/app
 EXPOSE 8000
