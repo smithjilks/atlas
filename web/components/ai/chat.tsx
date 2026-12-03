@@ -19,6 +19,7 @@ import type { QueryAnswer } from "@/lib/api/types"
 
 import { AnswerText } from "./answer-text"
 import { CitationList } from "./citation-chip"
+import { GroundingNote } from "./grounding-note"
 import { ProviderLogo } from "./provider-logo"
 
 type FinalEvent = QueryAnswer & {
@@ -328,6 +329,7 @@ function Answer({ answer }: { answer: QueryAnswer }) {
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <AnswerText text={answer.answer} citations={answer.citations} />
       <CitationList citations={answer.citations} />
+      <GroundingNote grounding={answer.grounding} />
       {answer.provider && answer.model && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <ProviderLogo provider={answer.provider} className="size-3.5" />
