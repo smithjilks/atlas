@@ -22,8 +22,11 @@ here as `lb://ai-service`):
    at once. A workspace without a model gets `409 ai_not_configured`, and the web app asks an
    admin to set one up.
 3. **Retrieve** (`retrieval.py`, assembled by `build_retriever` from the settings):
-   - **Hybrid search.** The question is embedded with the worker's model
-     (`BAAI/bge-small-en-v1.5`, with BGE's query instruction) and encoded as BM25 terms. Qdrant
+   - **Hybrid search.** The question is embedded with the model the live index version was
+     built with (`BAAI/bge-small-en-v1.5` unless a [fine-tuned model](../docs/embedding-fine-tuning.md)
+     was promoted; with BGE's query instruction) and encoded as BM25 terms. The `atlas_chunks`
+     alias is resolved to a collection and its model together, every 5 seconds, so a question is
+     never compared with vectors from another model. Qdrant
      runs both searches, each filtered to the workspace inside the search, and fuses the two
      rankings with reciprocal rank fusion. Dense search finds paraphrases; BM25 finds exact codes,
      names and figures.
@@ -202,7 +205,7 @@ Environment variables (or the repo-root `.env`):
 | `ATLAS_AI_HISTORY_MESSAGES` | `6` |
 | `ATLAS_SERVICE_TOKEN` | development token (shared with core) |
 | `QDRANT_URL` | `http://localhost:6333` |
-| `ATLAS_AI_QDRANT_COLLECTION` | `atlas_chunks` |
+| `ATLAS_AI_QDRANT_COLLECTION` | `atlas_chunks` (the live version's alias) |
 | `ATLAS_AI_RETRIEVAL_LIMIT` / `ATLAS_AI_MIN_SCORE` | `6` / `0.35` (dense similarity floor) |
 | `ATLAS_AI_HYBRID` / `ATLAS_AI_SPARSE_MODEL` | `true` / `Qdrant/bm25` |
 | `ATLAS_AI_RERANKER_MODEL` (empty turns re-ranking off) | `cross-encoder/ms-marco-MiniLM-L6-v2` |
