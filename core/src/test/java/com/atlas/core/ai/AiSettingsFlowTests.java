@@ -155,6 +155,30 @@ class AiSettingsFlowTests {
     }
 
     @Test
+    void theAiServiceLearnsWhatAMemberMayDoOnlyWithTheServiceToken() throws Exception {
+        var team = Team.create(this, "Initech");
+        var member = team.join("MEMBER");
+
+        var admin = permissions(team.admin().token(), SERVICE_TOKEN);
+        var asMember = permissions(member.token(), SERVICE_TOKEN);
+
+        assertThat(admin).hasStatusOk();
+        assertThat(admin).bodyJson().extractingPath("$.permissions").asArray().contains("SETTINGS_MANAGE", "ASK");
+        assertThat(asMember)
+                .bodyJson()
+                .extractingPath("$.permissions")
+                .asArray()
+                .contains("ASK");
+        assertThat(asMember)
+                .bodyJson()
+                .extractingPath("$.permissions")
+                .asArray()
+                .doesNotContain("SETTINGS_MANAGE");
+        assertThat(permissions(member.token(), null)).hasStatus(HttpStatus.FORBIDDEN);
+        assertThat(permissions(member.token(), "wrong")).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
     void eachWorkspaceSeesOnlyItsOwnSettings() throws Exception {
         var acme = Team.create(this, "Acme two");
         var globex = Team.create(this, "Globex two");
@@ -285,6 +309,14 @@ class AiSettingsFlowTests {
 
     private MvcTestResult access(String token, String serviceToken) {
         var request = mvc.get().uri("/internal/model-access").header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        if (serviceToken != null) {
+            request = request.header("X-Atlas-Service-Token", serviceToken);
+        }
+        return request.exchange();
+    }
+
+    private MvcTestResult permissions(String token, String serviceToken) {
+        var request = mvc.get().uri("/internal/permissions").header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
         if (serviceToken != null) {
             request = request.header("X-Atlas-Service-Token", serviceToken);
         }
