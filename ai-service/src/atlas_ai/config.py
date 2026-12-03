@@ -105,6 +105,18 @@ class Settings(BaseSettings):
     # Web search (Tavily): a workspace's own key, or else this one; without either, no web tool.
     tavily_api_key: str = Field("", validation_alias=_shared("TAVILY_API_KEY"))
 
+    # Guardrails around Ask and the assistant (see atlas_ai.guard). Models run on CPU and are
+    # downloaded on first start, like the re-ranker. An empty model name turns that layer off.
+    guard: bool = True
+    guard_injection_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
+    guard_injection_threshold: float = 0.9
+    # Excerpts and web pages are long and full of rules ("passwords must…"), which the classifier
+    # reads as instructions more often than questions: it must be surer before withholding one.
+    guard_excerpt_injection_threshold: float = 0.999
+    guard_nli_model: str = "cross-encoder/nli-deberta-v3-xsmall"
+    guard_grounding_threshold: float = 0.5
+    guard_pii: bool = True
+
     # Service discovery: register with Consul so the gateway can route to lb://ai-service.
     consul_enabled: bool = True
     consul_host: str = Field("localhost", validation_alias=_shared("CONSUL_HOST"))

@@ -119,6 +119,7 @@ def test_answers_with_citations_mapped_to_the_sources() -> None:
         ],
         "model": "claude-haiku-5-5",
         "provider": "ANTHROPIC",
+        "grounding": None,
     }
     assert settings.tokens == ["good"], "core is asked for the caller's own workspace"
     assert retriever.tenants == [TENANT]

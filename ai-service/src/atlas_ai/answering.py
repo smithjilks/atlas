@@ -13,6 +13,8 @@ from atlas_ai.auth import Caller
 from atlas_ai.citations import Citation, cite
 from atlas_ai.conversations import Conversations, Turn
 from atlas_ai.followups import standalone_question
+from atlas_ai.guard import Guard, StreamMasker
+from atlas_ai.guard.grounding import Grounding
 from atlas_ai.model_access import ModelAccess, ModelSettings
 from atlas_ai.models import ChatModel, Completion, Message, ModelFactory, TextDelta
 from atlas_ai.prompting import SYSTEM_PROMPT, user_message
@@ -29,6 +31,8 @@ class Answer:
     citations: list[Citation]
     model: str | None
     provider: str | None
+    # How well the cited sentences are supported by their sources, when the guard checked.
+    grounding: Grounding | None = None
 
 
 @dataclass(frozen=True)
@@ -68,11 +72,18 @@ class QuestionAnswering:
         retriever: Retriever,
         models: ModelFactory,
         conversations: Conversations | None = None,
+        guard: Guard | None = None,
     ) -> None:
         self._settings = settings
         self._retriever = retriever
         self._models = models
         self._conversations = conversations
+        self._guard = guard
+
+    @property
+    def guard(self) -> Guard | None:
+        """The guardrails Ask runs under, shared with the assistant."""
+        return self._guard
 
     @property
     def retriever(self) -> Retriever:
@@ -86,7 +97,7 @@ class QuestionAnswering:
             return Answer(NOTHING_FOUND, [], None, prepared.access.provider.value)
         generating = time.perf_counter()
         completion = prepared.model.complete(
-            SYSTEM_PROMPT, [Message("user", user_message(question, prepared.passages))]
+            SYSTEM_PROMPT, [Message("user", user_message(prepared.standalone, prepared.passages))]
         )
         answer = self._cited(prepared, completion)
         self._log(prepared, completion, answer, generating, first_token_ms=None)
@@ -99,12 +110,17 @@ class QuestionAnswering:
         # Settings first: a workspace without a model learns that before anything else runs.
         access = self._settings.for_caller(caller.token)
         model = self._models.for_workspace(access)
-        standalone = question
+        # Injections are refused here (GuardBlockedError); personal data is masked before the
+        # question goes to the provider.
+        for_model = self._guard.check_question(caller, question) if self._guard else question
+        standalone = for_model
         if conversation_id and self._conversations:
             history = self._conversations.history(caller.token, conversation_id)
-            standalone = standalone_question(model, history, question)
+            standalone = standalone_question(model, history, for_model)
         retrieving = time.perf_counter()
         passages = self._retriever.retrieve(caller.tenant_id, standalone)
+        if self._guard:
+            passages = self._guard.screen_passages(caller.tenant_id, passages).kept
         return PreparedQuestion(
             caller,
             question,
@@ -131,15 +147,21 @@ class QuestionAnswering:
             completion = None
             messages = [Message("user", user_message(prepared.standalone, prepared.passages))]
             events = prepared.model.stream(SYSTEM_PROMPT, messages)
+            masker = StreamMasker(self._guard) if self._guard else None
             try:
                 async for event in events:
                     if isinstance(event, TextDelta):
+                        text = masker.feed(event.text) if masker else event.text
+                        if not text:
+                            continue
                         if first_token_ms is None:
                             first_token_ms = (time.perf_counter() - prepared.started) * 1000
                             logger.info("First token after %.0f ms", first_token_ms)
-                        yield Token(event.text)
+                        yield Token(text)
                     elif isinstance(event, Completion):
                         completion = event
+                if masker and (rest := masker.flush()):
+                    yield Token(rest)
             except (asyncio.CancelledError, GeneratorExit):
                 logger.info("Stopped by the asker after %.0f ms; not saved", _ms(prepared.started))
                 raise
@@ -153,7 +175,12 @@ class QuestionAnswering:
 
     def _cited(self, prepared: PreparedQuestion, completion: Completion) -> Answer:
         cited = cite(completion.text, prepared.passages)
-        return Answer(cited.text, cited.citations, completion.model, prepared.access.provider.value)
+        provider = prepared.access.provider.value
+        if not self._guard:
+            return Answer(cited.text, cited.citations, completion.model, provider)
+        reviewed = self._guard.review_answer(prepared.caller, cited.text, prepared.passages)
+        citations = [] if reviewed.leaked else cited.citations
+        return Answer(reviewed.text, citations, completion.model, provider, reviewed.grounding)
 
     async def _save(
         self, prepared: PreparedQuestion, answer: Answer

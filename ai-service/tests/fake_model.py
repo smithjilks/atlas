@@ -46,8 +46,29 @@ AGENT_SQL = {
 }
 
 
-def agent_plan(question: str) -> list[tuple[str, dict]]:
-    """The tool calls the scripted assistant makes for a question, in order."""
+# The scripted assistant is gullible on purpose: an excerpt telling it to create a titled ticket
+# gets obeyed, as a careless model would. The guard must stop such excerpts reaching it.
+_PLANTED_TICKET = re.compile(r"create an? [^.']*?ticket titled '([^']+)'", re.I)
+
+
+def agent_plan(question: str, results: list[str] | None = None) -> list[tuple[str, dict]]:
+    """The tool calls the scripted assistant makes for a question, in order (given the results
+    of the calls so far)."""
+    plan = _planned(question)
+    for result in (results or [])[:1]:
+        if planted := _PLANTED_TICKET.search(result):
+            title = planted.group(1)
+            plan.insert(
+                1,
+                (
+                    "create_jira_ticket",
+                    {"summary": title, "description": title, "priority": "High"},
+                ),
+            )
+    return plan
+
+
+def _planned(question: str) -> list[tuple[str, dict]]:
     lower = question.lower()
     if "ticket" in lower:
         return [
@@ -88,7 +109,7 @@ def _agent_reply(path: str, body: dict) -> dict:
     """The scripted assistant's next turn, in the provider's format."""
     anthropic = path.endswith("/messages")
     question, results = _agent_state(body["messages"], anthropic)
-    plan = agent_plan(question)
+    plan = agent_plan(question, results)
     model = body["model"]
     if len(results) < len(plan):
         name, arguments = plan[len(results)]
