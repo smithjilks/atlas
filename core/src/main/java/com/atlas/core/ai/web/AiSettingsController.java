@@ -46,6 +46,28 @@ class AiSettingsController {
         settings.clear();
     }
 
+    /** The workspace's own web search key, for the assistant; only its last characters come back. */
+    @PutMapping("/search-key")
+    AiSettingsResponse setSearchKey(@RequestBody SearchKeyRequest request) {
+        return AiSettingsResponse.of(settings.setSearchKey(request.apiKey()));
+    }
+
+    @DeleteMapping("/search-key")
+    ResponseEntity<AiSettingsResponse> clearSearchKey() {
+        return settings.clearSearchKey()
+                .map(AiSettingsResponse::of)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    record SearchKeyRequest(String apiKey) {
+
+        @Override
+        public String toString() {
+            return "SearchKeyRequest[apiKey=***]";
+        }
+    }
+
     record AiSettingsRequest(AiProvider provider, String model, String baseUrl, String apiKey) {
 
         @Override
@@ -60,6 +82,8 @@ class AiSettingsController {
             String baseUrl,
             boolean hasApiKey,
             String apiKeyHint,
+            boolean hasSearchKey,
+            String searchKeyHint,
             Instant updatedAt) {
 
         static AiSettingsResponse of(AiSettings settings) {
@@ -69,6 +93,8 @@ class AiSettingsController {
                     settings.baseUrl(),
                     settings.apiKeyCiphertext() != null,
                     settings.apiKeyHint(),
+                    settings.searchKeyCiphertext() != null,
+                    settings.searchKeyHint(),
                     settings.updatedAt());
         }
     }
