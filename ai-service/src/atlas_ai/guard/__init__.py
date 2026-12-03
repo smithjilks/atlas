@@ -176,28 +176,44 @@ class Guard:
 
 
 class StreamMasker:
-    """Masks personal data in a streamed answer a sentence at a time, so it never reaches the
-    reader unmasked: text is held back until its sentence ends."""
+    """Masks personal data in a streamed answer without holding the whole answer back.
+
+    Every kind masked in answers (cards, bank accounts, IBANs, national ids, crypto addresses)
+    contains digits, so text before the first word with a digit streams at once; from that word on,
+    the rest of the sentence waits until the sentence ends and is masked as a whole (its earlier
+    words included, so Presidio still sees context such as "account")."""
 
     _END = re.compile(r"[.!?\n](?=\s)|\n")
+    _DIGIT = re.compile(r"\d")
 
     def __init__(self, guard: Guard) -> None:
         self._guard = guard
-        self._pending = ""
+        self._sentence = ""  # the unfinished sentence(s) so far
+        self._shown = 0  # how much of it has already been sent
 
     def feed(self, delta: str) -> str:
-        self._pending += delta
+        self._sentence += delta
+        out = ""
         last = None
-        for match in self._END.finditer(self._pending):
+        for match in self._END.finditer(self._sentence):
             last = match
-        if last is None:
-            return ""
-        ready, self._pending = self._pending[: last.end()], self._pending[last.end() :]
-        return self._guard.mask_answer(ready)
+        if last is not None:
+            done, self._sentence = self._sentence[: last.end()], self._sentence[last.end() :]
+            out += self._guard.mask_answer(done)[self._shown :]
+            self._shown = 0
+        digit = self._DIGIT.search(self._sentence)
+        safe = self._sentence[: digit.start()] if digit else self._sentence
+        # Hold back the last (maybe unfinished) word: the next delta may add a digit to it.
+        cut = max(safe.rfind(" "), safe.rfind("\t")) + 1
+        if cut > self._shown:
+            out += self._sentence[self._shown : cut]
+            self._shown = cut
+        return out
 
     def flush(self) -> str:
-        rest, self._pending = self._pending, ""
-        return self._guard.mask_answer(rest) if rest else ""
+        rest, shown = self._sentence, self._shown
+        self._sentence, self._shown = "", 0
+        return self._guard.mask_answer(rest)[shown:] if rest else ""
 
 
 __all__ = [
