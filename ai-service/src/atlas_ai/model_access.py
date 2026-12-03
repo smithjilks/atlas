@@ -6,6 +6,8 @@ from typing import Protocol
 
 import httpx2 as httpx
 
+from atlas_ai.instructions import WorkspaceInstructions
+
 
 class Provider(StrEnum):
     ANTHROPIC = "ANTHROPIC"
@@ -22,6 +24,8 @@ class ModelAccess:
     api_key: str | None
     # The workspace's own web search key, for the assistant.
     search_api_key: str | None = None
+    # The workspace's active answer instructions, if its admins set any.
+    instructions: WorkspaceInstructions | None = None
 
     def __repr__(self) -> str:
         return f"ModelAccess(provider={self.provider}, model={self.model!r}, api_key=***)"
@@ -67,6 +71,7 @@ class CoreModelSettings:
             body.get("baseUrl"),
             body.get("apiKey"),
             body.get("searchApiKey"),
+            WorkspaceInstructions.from_json(body.get("instructions")),
         )
 
     def close(self) -> None:

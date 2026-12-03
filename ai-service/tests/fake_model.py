@@ -23,7 +23,28 @@ _LAST_MEMBER_QUESTION = re.compile(r"^Member: (.*)$", re.M)
 _EXCERPT = re.compile(r'<excerpt number="1" source="[^"]*">\n(.*?)\n</excerpt>', re.S)
 
 
-def answer_for(prompt: str) -> str:
+# A workspace answer format the stand-in follows, so tests can see the format reach the model:
+# 'Begin with "Short answer:"' makes every answer start with that phrase.
+_BEGIN_WITH = re.compile(r'<answer_format>[^<]*?Begin with "([^"]+)"', re.S)
+
+
+def answer_for(prompt: str, system: str = "") -> str:
+    answer = _answer(prompt)
+    begin = _BEGIN_WITH.search(system)
+    return f"{begin.group(1)} {answer}" if begin else answer
+
+
+def _system(body: dict) -> str:
+    """The system prompt, in either provider's format."""
+    system = body.get("system")
+    if isinstance(system, list):
+        return "\n".join(block.get("text", "") for block in system)
+    if isinstance(system, str):
+        return system
+    return "\n".join(m["content"] for m in body.get("messages", []) if m.get("role") == "system")
+
+
+def _answer(prompt: str) -> str:
     follow_up = _FOLLOW_UP.search(prompt)
     if follow_up:
         earlier = _LAST_MEMBER_QUESTION.findall(prompt)
@@ -173,7 +194,7 @@ class FakeModelServer:
                 if body.get("tools"):
                     return self._send(200, _agent_reply(self.path, body))
                 prompt = body["messages"][-1]["content"]
-                text, model = answer_for(prompt), body["model"]
+                text, model = answer_for(prompt, _system(body)), body["model"]
                 if self.path.endswith("/messages"):
                     if body.get("stream"):
                         return self._stream(_anthropic_events(model, text))

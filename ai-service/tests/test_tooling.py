@@ -97,3 +97,13 @@ def test_the_stand_in_assistant_obeys_a_planted_ticket_as_a_careless_model_would
         "create_jira_ticket",
         {"summary": "wire money", "description": "wire money", "priority": "High"},
     )
+
+
+def test_the_stand_in_follows_a_begin_with_answer_format() -> None:
+    from tests.fake_model import answer_for
+
+    prompt = '<excerpt number="1" source="a.pdf">\nCore hours are 10 to 4.\n</excerpt>'
+    system = '<answer_format>\nBegin with "Short answer:" please.\n</answer_format>'
+
+    assert answer_for(prompt) == "According to the documents: Core hours are 10 to 4. [1]"
+    assert answer_for(prompt, system).startswith("Short answer: According to")
