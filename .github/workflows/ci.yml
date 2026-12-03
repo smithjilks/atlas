@@ -25,6 +25,7 @@ jobs:
       ai-service: ${{ steps.filter.outputs.ai-service }}
       ingest-worker: ${{ steps.filter.outputs.ingest-worker }}
       eval: ${{ steps.filter.outputs.eval }}
+      train: ${{ steps.filter.outputs.train }}
       web: ${{ steps.filter.outputs.web }}
       infra: ${{ steps.filter.outputs.infra }}
       has-gateway: ${{ steps.exists.outputs.gateway }}
@@ -66,6 +67,13 @@ jobs:
               - eval/**
               - ai-service/**
               - ingest-worker/**
+            # Training reads the corpus and golden set through the harness.
+            train:
+              - *shared
+              - train/**
+              - eval/**
+              - ai-service/**
+              - ingest-worker/**
             web:
               - *shared
               - web/**
@@ -95,6 +103,13 @@ jobs:
     uses: ./.github/workflows/python-service.yml
     with:
       working-directory: eval
+
+  train:
+    needs: changes
+    if: needs.changes.outputs.train == 'true'
+    uses: ./.github/workflows/python-service.yml
+    with:
+      working-directory: train
 
   gateway:
     needs: changes
@@ -280,7 +295,7 @@ jobs:
   # Single required check for branch protection: passes when every job that ran passed.
   ci-ok:
     if: always()
-    needs: [changes, ai-service, ingest-worker, eval, gateway, core, web, e2e, infra]
+    needs: [changes, ai-service, ingest-worker, eval, train, gateway, core, web, e2e, infra]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job failed or was cancelled

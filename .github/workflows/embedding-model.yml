@@ -1,0 +1,52 @@
+# Fine-tunes the embedding model from the committed training pairs and compares it with the base
+# model on dense retrieval (recall@k, MRR). Manual only: training takes several minutes on the
+# runner's CPU. It makes no model calls, so a run costs nothing beyond the runner's minutes. The
+# model, its card and the full pipeline's retrieval scores are uploaded as an artifact.
+name: Embedding model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fine-tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: train
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: train/uv.lock
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: hf-train-${{ hashFiles('train/uv.lock') }}
+          restore-keys: hf-train-
+      - run: uv sync --locked
+
+      - name: Fine-tune and compare with the base model
+        run: |
+          uv run atlas-train finetune --output ../models/candidate | tee finetune.txt
+          {
+            echo '### Embedding model'
+            sed -n '/^# /,/^Saved to/p' finetune.txt | sed '$d'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Full retrieval pipeline with the fine-tuned model
+        working-directory: eval
+        run: |
+          uv sync --locked
+          uv run atlas-eval retrieval --set embedding_model=../models/candidate \
+            --json ../models/candidate/pipeline-retrieval.json
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: embedding-model
+          path: models/candidate

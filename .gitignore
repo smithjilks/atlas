@@ -44,3 +44,7 @@ next-env.d.ts
 eval/.cache/
 eval/reports/*
 !eval/reports/.gitkeep
+
+# Fine-tuned models: built locally with `make train`, too big to commit
+models/*
+!models/README.md
