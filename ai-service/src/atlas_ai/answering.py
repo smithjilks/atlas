@@ -74,6 +74,11 @@ class QuestionAnswering:
         self._models = models
         self._conversations = conversations
 
+    @property
+    def retriever(self) -> Retriever:
+        """The retrieval Ask uses, shared with the assistant's document search."""
+        return self._retriever
+
     def answer(self, caller: Caller, question: str) -> Answer:
         """One question on its own, answered in full."""
         prepared = self.prepare(caller, question)

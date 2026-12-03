@@ -1,8 +1,9 @@
 """ASGI entry point."""
 
+import itertools
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
@@ -13,6 +14,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from starlette.concurrency import run_in_threadpool
 
+from atlas_ai.agent.runs import (
+    Activity,
+    AgentRuns,
+    Answered,
+    ApprovalNeeded,
+    RunNotFoundError,
+    RunNotWaitingError,
+    Started,
+)
 from atlas_ai.answering import Answer, Finished, QuestionAnswering, Token
 from atlas_ai.auth import Caller, NoWorkspaceError, TokenVerifier, UnauthenticatedError
 from atlas_ai.config import Settings, get_settings
@@ -118,17 +128,74 @@ _FAILURE_STATUS = {
 }
 
 
+class RunRequest(_Camel):
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+
+
+class DecisionRequest(_Camel):
+    approved: bool
+
+
+def _run_events(events) -> Iterator[str]:
+    """The run as server-sent events: `run` (its id) first, `activity` for each tool call,
+    then either `approval` (the run is paused for the member) or `answer`. A failure after the
+    stream has started becomes an `error` event."""
+    try:
+        for event in events:
+            match event:
+                case Started(run_id):
+                    yield _event("run", {"runId": run_id})
+                case Activity(entry):
+                    yield _event("activity", _activity_json(entry))
+                case ApprovalNeeded(entry):
+                    yield _event("approval", _activity_json(entry))
+                case Answered():
+                    yield _event("answer", _answer_json(event))
+    except NotConfiguredError as error:
+        yield _event("error", _problem_body(409, "ai_not_configured", str(error)))
+    except AccessDeniedError as error:
+        yield _event("error", _problem_body(403, "forbidden", str(error)))
+    except ModelError as error:
+        logger.warning("Model failed in an assistant run: %s (%s)", error, error.failure.value)
+        status = _FAILURE_STATUS[error.failure]
+        yield _event("error", _problem_body(status, error.failure.value, str(error)))
+    except Exception:
+        logger.exception("Assistant run failed")
+        yield _event("error", _problem_body(502, "agent_failed", "The assistant couldn't finish"))
+
+
+def _activity_json(entry: dict) -> dict:
+    return {
+        "callId": entry["call_id"],
+        "tool": entry["tool"],
+        "arguments": entry["arguments"],
+        "status": entry.get("status", "waiting"),
+        "summary": entry.get("summary", ""),
+    }
+
+
+def _answer_json(answer: Answered) -> dict:
+    return {
+        "answer": answer.text,
+        "citations": [c.to_json() for c in answer.citations],
+        "stopped": answer.stopped,
+        "steps": answer.steps,
+        "tokens": answer.tokens,
+    }
+
+
 def create_app(
     settings: Settings | None = None,
     answering: QuestionAnswering | None = None,
     verifier: TokenVerifier | None = None,
+    assistant: "Assistant | None" = None,
 ) -> FastAPI:
     """Build the app. Collaborators are injected so tests can replace them."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    state: dict = {"answering": answering, "verifier": verifier}
+    state: dict = {"answering": answering, "verifier": verifier, "assistant": assistant}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -136,6 +203,8 @@ def create_app(
             state["verifier"] = TokenVerifier(settings.jwks_url, settings.auth_issuer)
         if state["answering"] is None:
             state["answering"] = _build_answering(settings)
+        if state["assistant"] is None and settings.agent:
+            state["assistant"] = _build_assistant(settings, state["answering"].retriever)
         registration = None
         if settings.consul_enabled:
             registration = ConsulRegistration(
@@ -151,6 +220,8 @@ def create_app(
         finally:
             if registration:
                 registration.deregister()
+            if state["assistant"] is not None:
+                state["assistant"].close()
 
     app = FastAPI(title="Atlas AI service", lifespan=lifespan)
 
@@ -176,6 +247,14 @@ def create_app(
     @app.exception_handler(ConversationNotFoundError)
     async def no_conversation(_: Request, error: ConversationNotFoundError) -> JSONResponse:
         return _problem(404, "conversation_not_found", str(error))
+
+    @app.exception_handler(RunNotFoundError)
+    async def no_run(_: Request, error: RunNotFoundError) -> JSONResponse:
+        return _problem(404, "run_not_found", str(error))
+
+    @app.exception_handler(RunNotWaitingError)
+    async def not_waiting(_: Request, error: RunNotWaitingError) -> JSONResponse:
+        return _problem(409, "run_not_waiting", str(error))
 
     @app.exception_handler(ModelError)
     async def model_error(_: Request, error: ModelError) -> JSONResponse:
@@ -211,7 +290,167 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    def assistant_for() -> "Assistant":
+        if state["assistant"] is None:
+            raise AssistantOffError()
+        return state["assistant"]
+
+    @app.exception_handler(AssistantOffError)
+    async def assistant_off(_: Request, error: AssistantOffError) -> JSONResponse:
+        return _problem(503, "assistant_off", "The assistant isn't enabled on this server")
+
+    def _stream(events) -> StreamingResponse:
+        return StreamingResponse(
+            _run_events(events),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post("/api/agent/runs", tags=["assistant"], response_class=StreamingResponse)
+    def start_run(request: RunRequest, who: Annotated[Caller, Depends(caller)]):
+        """Runs the assistant on a question, streamed as server-sent events (see _run_events). A
+        run that wants to change something (create a ticket) pauses with an `approval` event."""
+        return _stream(assistant_for().runs.start(who, request.question))
+
+    @app.post(
+        "/api/agent/runs/{run_id}/decision", tags=["assistant"], response_class=StreamingResponse
+    )
+    def decide(run_id: UUID, request: DecisionRequest, who: Annotated[Caller, Depends(caller)]):
+        """Approves or declines the call a paused run is waiting on, and carries the run on.
+        Only the member who started the run can decide."""
+        runs = assistant_for().runs
+        events = runs.resume(who, run_id, request.approved)
+        first = next(events)  # ownership and waiting are checked before the stream starts
+        return _stream(itertools.chain([first], events))
+
+    @app.get("/api/agent/runs/{run_id}", tags=["assistant"])
+    def view_run(run_id: UUID, who: Annotated[Caller, Depends(caller)]) -> dict:
+        view = assistant_for().runs.view(who, run_id)
+        return {
+            "runId": view.run_id,
+            "question": view.question,
+            "activity": [_activity_json(e) for e in view.activity],
+            "waiting": _activity_json(view.waiting) if view.waiting else None,
+            "answer": _answer_json(view.answer) if view.answer else None,
+        }
+
+    @app.get("/api/agent/sample-data", tags=["assistant"])
+    def sample_data(who: Annotated[Caller, Depends(caller)]) -> dict:
+        """Whether the workspace has company data for the assistant's SQL tool."""
+        return {"loaded": assistant_for().has_sample_data(who.tenant_id)}
+
+    @app.post("/api/agent/sample-data", tags=["assistant"])
+    def load_sample_data(who: Annotated[Caller, Depends(caller)]) -> dict:
+        """Loads (or reloads) the sample company data into the workspace. Admins only."""
+        assistant = assistant_for()
+        assistant.permissions.require(who.token, "SETTINGS_MANAGE")
+        return {"loaded": True, "rows": assistant.load_sample_data(who.tenant_id)}
+
+    @app.get("/api/agent/tickets", tags=["assistant"])
+    def tickets(who: Annotated[Caller, Depends(caller)]) -> list[dict]:
+        """The workspace's tickets in the mock Jira, newest first."""
+        return [
+            {
+                "key": t.key,
+                "summary": t.summary,
+                "description": t.description,
+                "priority": t.priority,
+                "createdAt": t.created_at.isoformat(),
+            }
+            for t in assistant_for().jira.list(who.tenant_id)
+        ]
+
     return app
+
+
+class AssistantOffError(Exception):
+    """The server runs without the assistant (agent=false)."""
+
+
+class Assistant:
+    """The assistant's parts: its runs, the mock Jira, sample data, and the connections they use."""
+
+    def __init__(self, settings: Settings, retriever, pool, checkpointer) -> None:
+        from atlas_ai.agent.documents import DocumentSearchTool
+        from atlas_ai.agent.graph import Limits
+        from atlas_ai.agent.jira import CreateTicketTool, MockJira
+        from atlas_ai.agent.sql import SqlTool
+        from atlas_ai.agent.tools import Toolbox
+        from atlas_ai.agent.web import WebSearchTool
+        from atlas_ai.permissions import CorePermissions
+
+        self._settings = settings
+        self._pool = pool
+        self.jira = MockJira(settings.agent_conninfo)
+        self.permissions = CorePermissions(settings.core_url, settings.service_token)
+        self._model_settings = CoreModelSettings(settings.core_url, settings.service_token)
+        self.toolbox = Toolbox(
+            [
+                DocumentSearchTool(retriever),
+                SqlTool(settings.reader_conninfo, settings.agent_max_rows),
+                WebSearchTool(settings.tavily_api_key),
+                CreateTicketTool(self.jira),
+            ]
+        )
+        self.runs = AgentRuns(
+            self._model_settings,
+            ModelFactory(
+                settings.max_answer_tokens,
+                settings.model_timeout_seconds,
+                settings.allowed_ollama_hosts,
+            ),
+            self.toolbox,
+            checkpointer,
+            Limits(settings.agent_max_steps, settings.agent_token_budget),
+        )
+
+    def search_key(self, who: Caller) -> str | None:
+        """The workspace's own web search key, if it set one (and chose a model)."""
+        try:
+            return self._model_settings.for_caller(who.token).search_api_key
+        except NotConfiguredError:
+            return None
+
+    def has_sample_data(self, tenant_id: UUID) -> bool:
+        from atlas_ai.agent import company
+
+        return company.has_data(self._settings.agent_conninfo, tenant_id)
+
+    def load_sample_data(self, tenant_id: UUID) -> dict[str, int]:
+        from atlas_ai.agent import company
+
+        return company.load(self._settings.agent_conninfo, tenant_id)
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.close()
+
+
+def _build_assistant(settings: Settings, retriever) -> Assistant:
+    """Migrates the assistant's schemas and opens the checkpointer's connection pool."""
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    from atlas_ai.agent import store
+
+    store.migrate(
+        settings.postgres_host,
+        settings.postgres_port,
+        settings.postgres_db,
+        settings.agent_db_user,
+        settings.agent_db_password,
+    )
+    pool = ConnectionPool(
+        settings.agent_conninfo,
+        min_size=1,
+        max_size=8,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+        open=True,
+    )
+    checkpointer = PostgresSaver(pool)
+    checkpointer.setup()
+    return Assistant(settings, retriever, pool, checkpointer)
 
 
 def _build_answering(settings: Settings) -> QuestionAnswering:
