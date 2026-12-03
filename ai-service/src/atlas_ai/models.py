@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 import anthropic
 import openai
 
+from atlas_ai import tooling
 from atlas_ai.model_access import ModelAccess, Provider
+from atlas_ai.tooling import Reply, ToolCall, ToolSpec, Transcript
 
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
@@ -117,6 +119,31 @@ class AnthropicChatModel:
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
         yield Completion(
             "".join(parts), final.model, final.usage.input_tokens, final.usage.output_tokens
+        )
+
+    def respond(self, system: str, transcript: Transcript, tools: Sequence[ToolSpec]) -> Reply:
+        try:
+            response = self._client.messages.create(
+                model=self._model,
+                max_tokens=self._max_tokens,
+                system=system,
+                messages=tooling.anthropic_messages(transcript),
+                tools=tooling.anthropic_tools(tools),
+            )
+        except anthropic.APIError as error:
+            raise _anthropic_failure(error, self._model) from error
+        if response.stop_reason == "refusal":
+            raise ModelError(Failure.REFUSED, "The model declined to answer this question")
+        return Reply(
+            "".join(b.text for b in response.content if b.type == "text"),
+            tuple(
+                ToolCall(b.id, b.name, dict(b.input))
+                for b in response.content
+                if b.type == "tool_use"
+            ),
+            response.model,
+            response.usage.input_tokens,
+            response.usage.output_tokens,
         )
 
     def _request(self, system: str, messages: Sequence[Message]) -> dict:
@@ -228,6 +255,28 @@ class OpenAICompatibleChatModel:
             usage.completion_tokens if usage else None,
         )
 
+    def respond(self, system: str, transcript: Transcript, tools: Sequence[ToolSpec]) -> Reply:
+        try:
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=tooling.openai_messages(system, transcript),
+                tools=tooling.openai_tools(tools),
+                **self._limit,
+            )
+        except openai.APIError as error:
+            raise self._failure(error) from error
+        choice = response.choices[0] if response.choices else None
+        if choice is None or choice.finish_reason == "content_filter":
+            raise ModelError(Failure.REFUSED, "The model declined to answer this question")
+        usage = response.usage
+        return Reply(
+            choice.message.content or "",
+            tuple(_openai_call(c) for c in choice.message.tool_calls or ()),
+            response.model,
+            usage.prompt_tokens if usage else 0,
+            usage.completion_tokens if usage else 0,
+        )
+
     def _request(self, system: str, messages: Sequence[Message]) -> dict:
         return {
             "model": self._model,
@@ -262,13 +311,25 @@ class OpenAICompatibleChatModel:
                 return ModelError(Failure.FAILED, f"{name}'s response couldn't be read")
 
 
+def _openai_call(call) -> ToolCall:
+    """Arguments arrive as a JSON string; one the model got wrong becomes empty arguments, which the
+    tool then rejects with a message the model can correct."""
+    import json
+
+    try:
+        arguments = json.loads(call.function.arguments or "{}")
+    except json.JSONDecodeError:
+        arguments = {}
+    return ToolCall(call.id, call.function.name, arguments if isinstance(arguments, dict) else {})
+
+
 class ModelFactory:
     def __init__(self, max_tokens: int, timeout: float, ollama_hosts: frozenset[str]) -> None:
         self._max_tokens = max_tokens
         self._timeout = timeout
         self._ollama_hosts = ollama_hosts
 
-    def for_workspace(self, access: ModelAccess) -> ChatModel:
+    def for_workspace(self, access: ModelAccess) -> AnthropicChatModel | OpenAICompatibleChatModel:
         match access.provider:
             case Provider.ANTHROPIC:
                 return AnthropicChatModel(

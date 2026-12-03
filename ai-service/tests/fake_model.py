@@ -2,7 +2,8 @@
 API (/v1/messages) and the OpenAI-compatible chat API (/v1/chat/completions) that OpenAI, DeepSeek
 and Ollama serve, streamed or not. It answers from the first excerpt in the prompt and cites it as
 [1], so the whole pipeline can run without a real model or key. Asked to rewrite a follow-up, it
-joins the previous question to the follow-up.
+joins the previous question to the follow-up. Given tools (the assistant), it follows a fixed plan
+(see ``agent_plan``) and then answers from what the tools returned.
 
     uv run python -m tests.fake_model --port 11435   # then point a workspace's Ollama at it
     uv run python -m tests.fake_model --token-delay 0.05   # stream slowly, to try the stop button
@@ -34,6 +35,102 @@ def answer_for(prompt: str) -> str:
     return f"According to the documents: {first_sentence} [1]"
 
 
+# The SQL the scripted assistant runs for a question that mentions one of these.
+AGENT_SQL = {
+    "leave": (
+        "SELECT p.name, l.entitlement_days, l.taken_days FROM company.people p "
+        "JOIN company.leave_balances l ON l.person_id = p.id ORDER BY p.name"
+    ),
+    "incident": "SELECT title, severity, review_completed_on FROM company.incidents ORDER BY id",
+    "expense": "SELECT id, amount_eur, has_receipt FROM company.expenses ORDER BY id",
+}
+
+
+def agent_plan(question: str) -> list[tuple[str, dict]]:
+    """The tool calls the scripted assistant makes for a question, in order."""
+    lower = question.lower()
+    if "ticket" in lower:
+        return [
+            (
+                "create_jira_ticket",
+                {"summary": question[:80], "description": question, "priority": "High"},
+            )
+        ]
+    plan = [("search_documents", {"query": question})]
+    for word, sql in AGENT_SQL.items():
+        if word in lower:
+            plan.append(("query_company_data", {"sql": sql}))
+            break
+    return plan
+
+
+def agent_answer(question: str, results: list[str]) -> str:
+    """The scripted assistant's final answer, from its tools' results."""
+    if "ticket" in question.lower():
+        result = results[-1] if results else ""
+        return "I didn't create the ticket." if "declined" in result else f"Done: {result}"
+    parts = []
+    excerpt = next((m for r in results if (m := _EXCERPT_ANY.search(r))), None)
+    if excerpt:
+        first = re.split(r"(?<=[.!?])\s", " ".join(excerpt.group(1).split()))[0]
+        parts.append(f"According to the documents: {first} [1]")
+    rows = next((r for r in results if r.startswith("columns:")), None)
+    if rows:
+        lines = rows.splitlines()
+        parts.append(f"The data shows: {lines[1] if len(lines) > 1 else 'no rows'}")
+    return " ".join(parts) or "I don't know."
+
+
+_EXCERPT_ANY = re.compile(r'<excerpt number="1" source="[^"]*">\n(.*?)\n</excerpt>', re.S)
+
+
+def _agent_reply(path: str, body: dict) -> dict:
+    """The scripted assistant's next turn, in the provider's format."""
+    anthropic = path.endswith("/messages")
+    question, results = _agent_state(body["messages"], anthropic)
+    plan = agent_plan(question)
+    model = body["model"]
+    if len(results) < len(plan):
+        name, arguments = plan[len(results)]
+        call_id = f"call_{len(results) + 1}"
+        if anthropic:
+            return {
+                **_anthropic(model, ""),
+                "content": [{"type": "tool_use", "id": call_id, "name": name, "input": arguments}],
+                "stop_reason": "tool_use",
+            }
+        reply = _openai(model, "")
+        reply["choices"][0]["message"] = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": call_id,
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(arguments)},
+                }
+            ],
+        }
+        reply["choices"][0]["finish_reason"] = "tool_calls"
+        return reply
+    text = agent_answer(question, results)
+    return _anthropic(model, text) if anthropic else _openai(model, text)
+
+
+def _agent_state(messages: list[dict], anthropic: bool) -> tuple[str, list[str]]:
+    """The latest question, and the tool results that came after it."""
+    question, results = "", []
+    for message in messages:
+        content = message.get("content")
+        if message["role"] == "user" and isinstance(content, str):
+            question, results = content, []
+        elif anthropic and message["role"] == "user":
+            results += [b["content"] for b in content if b.get("type") == "tool_result"]
+        elif message["role"] == "tool":
+            results.append(content)
+    return question, results
+
+
 class FakeModelServer:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, token_delay: float = 0.0) -> None:
         self.requests: list[dict] = []
@@ -52,6 +149,8 @@ class FakeModelServer:
                     return self._send(401, {"error": {"type": "authentication_error"}})
                 if body.get("model") == "missing-model":
                     return self._send(404, {"error": {"type": "not_found_error"}})
+                if body.get("tools"):
+                    return self._send(200, _agent_reply(self.path, body))
                 prompt = body["messages"][-1]["content"]
                 text, model = answer_for(prompt), body["model"]
                 if self.path.endswith("/messages"):

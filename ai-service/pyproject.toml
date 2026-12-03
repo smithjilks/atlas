@@ -9,14 +9,20 @@ dependencies = [
     "fastapi>=0.115",
     "fastembed>=0.7",
     "httpx2>=2.17",
+    "langgraph>=1",
+    "langgraph-checkpoint-postgres>=3",
+    "mcp>=1.20",
     "neo4j>=5.28",
     "openai>=2",
+    "psycopg[binary,pool]>=3.3",
     "pydantic-settings>=2.6",
     "pyjwt[crypto]>=2.10",
     "qdrant-client>=1.20,<1.21",
     "sentence-transformers>=6.3",
+    "sqlglot>=27",
     "torch>=2.15",
     "uvicorn[standard]>=0.32",
+    "yoyo-migrations>=9",
 ]
 
 [project.scripts]
