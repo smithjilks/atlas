@@ -5,18 +5,19 @@ SHELL         := /bin/bash
 .DEFAULT_GOAL := help
 
 COMPOSE     := docker compose
-PY_SERVICES := ai-service ingest-worker eval
+PY_SERVICES := ai-service ingest-worker eval train
 # Services are generated on different days; targets skip ones that don't exist yet.
 JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml))
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up infra down clean cdc-setup agent-setup connector ps logs seed test lint fmt \
         test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test \
+        train-pairs train \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
 help: ## List available commands
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-17s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ## ---------- Infrastructure ----------
 
@@ -107,6 +108,15 @@ load-test: ## Load-test Ask through the gateway with k6 (needs the stack and `ma
 	docker run --rm -i --network host -e VUS=$(or $(vus),20) -e DURATION=$(or $(duration),2m) \
 		-e ATLAS_GATEWAY_URL=$${ATLAS_GATEWAY_URL:-http://localhost:8080} -e STAND_IN_URL \
 		grafana/k6:2.4.0 run - < infra/load/ask.js
+
+## ---------- Embedding model ----------
+
+train-pairs: ## Write training queries for every corpus passage with Claude Haiku (needs ANTHROPIC_API_KEY; about 2 cents)
+	uv run --directory train atlas-train pairs
+
+train: ## Fine-tune the embedding model on the pairs and write its model card; free, about 6 min on CPU
+	uv run --directory train atlas-train finetune
+
 
 eval-graph: ## Extract entities for corpus chunks with no saved extraction (needs ANTHROPIC_API_KEY)
 	uv run --directory eval atlas-eval graph
