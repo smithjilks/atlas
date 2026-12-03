@@ -124,6 +124,15 @@ citations, steps and tokens), or `approval` when it wants to change something.
   member's Atlas token as a bearer token; it decides the workspace. The ticket tool is marked as
   not read-only, so MCP clients ask their user before calling it.
 
+## Workspace answer instructions
+
+Admins can add a system prompt and an answer format for their workspace (Settings → Answer
+instructions). Each save is a new version; one version, or none, is in use, and activating an
+older one rolls back. Core sends the version in use with the model settings on every question, so
+a change applies to the next answer. The AI service puts it after the platform's prompt, in a
+`<workspace_instructions>` section that says the platform's rules win (`atlas_ai/instructions.py`);
+the guardrails below run whatever it says.
+
 ## Guardrails
 
 Every question, excerpt, web result and answer passes through `atlas_ai/guard` (all local models on
@@ -137,8 +146,9 @@ for and what it doesn't cover.
 - **Excerpts and web results**: the same rules, and the classifier at a stricter 0.999 (policy
   text such as "passwords must be 14 characters" reads as an instruction more often). A flagged
   one is withheld from the model; the assistant's step says how many were.
-- **Answers**: financial and national ids are masked (streamed answers a sentence at a time); an
-  answer reciting the system prompt is replaced; each cited sentence is checked against its
+- **Answers**: financial and national ids are masked (a streamed answer flows until a word with
+  a digit, then that sentence is masked whole before it's sent); an answer reciting the system
+  prompt is replaced; each cited sentence is checked against its
   sources by an NLI cross-encoder, and unsupported ones are listed under the answer (flagged, not
   blocked).
 - **Audit**: blocks and withholds are sent to core (`/internal/tenants/{id}/guard-events`), and

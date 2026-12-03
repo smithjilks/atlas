@@ -27,6 +27,7 @@ from langgraph.types import interrupt
 
 from atlas_ai.agent.tools import Toolbox, ToolContext
 from atlas_ai.auth import Caller
+from atlas_ai.instructions import WorkspaceInstructions, with_instructions
 from atlas_ai.retrieval import Passage
 from atlas_ai.tooling import ToolCall, ToolCallingModel, tool_result, tool_results
 
@@ -85,8 +86,10 @@ def build(
     checkpointer: BaseCheckpointSaver,
     limits: Limits | None = None,
     today: Callable[[], date] = date.today,
+    instructions: WorkspaceInstructions | None = None,
 ):
-    """The compiled graph for one request, with this workspace's model bound in."""
+    """The compiled graph for one request, with this workspace's model (and its admins' answer
+    instructions, under the platform's rules) bound in."""
     limits = limits or Limits()
 
     def call_model(state: AgentState) -> dict[str, Any]:
@@ -97,7 +100,7 @@ def build(
             return {"answer": _stopped_answer(state), "stopped": "token_budget", "calls": []}
         context = context_for(state)
         specs = [t.spec for t in toolbox.offered(context)]
-        system = SYSTEM_PROMPT.format(today=today().isoformat())
+        system = with_instructions(SYSTEM_PROMPT.format(today=today().isoformat()), instructions)
         reply = model.respond(system, state["transcript"], specs)
         update: dict[str, Any] = {
             "transcript": [*state["transcript"], reply.to_json()],

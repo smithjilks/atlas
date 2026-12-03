@@ -125,7 +125,12 @@ class AgentRuns:
             return ToolContext(caller, run_id, len(state.get("sources", [])), access.search_api_key)
 
         compiled = agent_graph.build(
-            model, self._toolbox, context_for, self._checkpointer, self._limits
+            model,
+            self._toolbox,
+            context_for,
+            self._checkpointer,
+            self._limits,
+            instructions=access.instructions,
         )
         config = {"configurable": {"thread_id": str(run_id)}}
         started = time.perf_counter()

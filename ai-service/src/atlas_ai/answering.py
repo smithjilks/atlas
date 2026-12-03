@@ -15,6 +15,7 @@ from atlas_ai.conversations import Conversations, Turn
 from atlas_ai.followups import standalone_question
 from atlas_ai.guard import Guard, StreamMasker
 from atlas_ai.guard.grounding import Grounding
+from atlas_ai.instructions import with_instructions
 from atlas_ai.model_access import ModelAccess, ModelSettings
 from atlas_ai.models import ChatModel, Completion, Message, ModelFactory, TextDelta
 from atlas_ai.prompting import SYSTEM_PROMPT, user_message
@@ -49,6 +50,11 @@ class PreparedQuestion:
     passages: list[Passage]
     started: float
     retrieval_ms: float
+
+    @property
+    def system_prompt(self) -> str:
+        """The platform's rules, then the workspace's own instructions if it has any."""
+        return with_instructions(SYSTEM_PROMPT, self.access.instructions)
 
 
 @dataclass(frozen=True)
@@ -97,7 +103,8 @@ class QuestionAnswering:
             return Answer(NOTHING_FOUND, [], None, prepared.access.provider.value)
         generating = time.perf_counter()
         completion = prepared.model.complete(
-            SYSTEM_PROMPT, [Message("user", user_message(prepared.standalone, prepared.passages))]
+            prepared.system_prompt,
+            [Message("user", user_message(prepared.standalone, prepared.passages))],
         )
         answer = self._cited(prepared, completion)
         self._log(prepared, completion, answer, generating, first_token_ms=None)
@@ -146,7 +153,7 @@ class QuestionAnswering:
         else:
             completion = None
             messages = [Message("user", user_message(prepared.standalone, prepared.passages))]
-            events = prepared.model.stream(SYSTEM_PROMPT, messages)
+            events = prepared.model.stream(prepared.system_prompt, messages)
             masker = StreamMasker(self._guard) if self._guard else None
             try:
                 async for event in events:
