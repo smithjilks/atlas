@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  ChartColumn,
   FileText,
   House,
   Mail,
@@ -56,7 +57,10 @@ export function AppSidebar({
       ? [{ href: "/invitations", label: "Invitations", icon: Mail }]
       : []),
     ...(canManageSettings
-      ? [{ href: "/settings", label: "Settings", icon: Settings }]
+      ? [
+          { href: "/usage", label: "Usage", icon: ChartColumn },
+          { href: "/settings", label: "Settings", icon: Settings },
+        ]
       : []),
   ]
 

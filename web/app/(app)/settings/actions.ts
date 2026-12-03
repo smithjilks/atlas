@@ -208,3 +208,120 @@ export async function turnOffInstructions(): Promise<ActionResult> {
   revalidatePath("/settings")
   return result
 }
+
+const fastModelSchema = z.object({
+  fastModel: z
+    .string()
+    .trim()
+    .max(100, { error: "Model names are at most 100 characters" }),
+})
+
+export type FastModelState = FormState & { saved?: AiSettings }
+
+/** Sets the fast model for simple questions; an empty name turns it off. */
+export async function saveFastModel(
+  _: FastModelState,
+  formData: FormData
+): Promise<FastModelState> {
+  const values = formValues(formData, ["fastModel"])
+  const parsed = fastModelSchema.safeParse(values)
+  if (!parsed.success) {
+    return invalid(parsed.error, values)
+  }
+  try {
+    const saved = await api<AiSettings>("/api/ai-settings/fast-model", {
+      method: "PUT",
+      body: { model: parsed.data.fastModel || null },
+    })
+    revalidatePath("/settings")
+    return { saved, values }
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.status !== 401
+    ) {
+      return { formError: error.message, values }
+    }
+    throw error
+  }
+}
+
+const FALLBACK_FIELDS = [
+  "fallbackProvider",
+  "fallbackModel",
+  "fallbackBaseUrl",
+  "fallbackKey",
+]
+
+const fallbackSchema = z.object({
+  fallbackProvider: z.enum(["ANTHROPIC", "OPENAI", "DEEPSEEK", "OLLAMA"], {
+    error: "Choose a provider",
+  }),
+  fallbackModel: z
+    .string()
+    .trim()
+    .min(1, { error: "Enter a model name" })
+    .max(100, { error: "Model names are at most 100 characters" }),
+  fallbackBaseUrl: z.string().trim(),
+  fallbackKey: z.string().trim(),
+})
+
+export type FallbackState = FormState & { saved?: AiSettings }
+
+/**
+ * Saves the fallback provider. Like the main model, an empty key keeps the stored one while the
+ * provider stays the same.
+ */
+export async function saveFallback(
+  _: FallbackState,
+  formData: FormData
+): Promise<FallbackState> {
+  const values = formValues(formData, FALLBACK_FIELDS)
+  const parsed = fallbackSchema.safeParse(values)
+  if (!parsed.success) {
+    return invalid(parsed.error, { ...values, fallbackKey: "" })
+  }
+  const { fallbackProvider, fallbackModel, fallbackBaseUrl, fallbackKey } =
+    parsed.data
+  if (fallbackProvider === "OLLAMA" && !fallbackBaseUrl) {
+    return {
+      fieldErrors: { fallbackBaseUrl: ["Enter your Ollama server's address"] },
+      values,
+    }
+  }
+  try {
+    const saved = await api<AiSettings>("/api/ai-settings/fallback", {
+      method: "PUT",
+      body: {
+        provider: fallbackProvider,
+        model: fallbackModel,
+        baseUrl: fallbackProvider === "OLLAMA" ? fallbackBaseUrl : null,
+        apiKey: fallbackKey || null,
+      },
+    })
+    revalidatePath("/settings")
+    return { saved, values: { ...values, fallbackKey: "" } }
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status < 500 &&
+      error.status !== 401
+    ) {
+      return {
+        formError: error.message,
+        values: { ...values, fallbackKey: "" },
+      }
+    }
+    throw error
+  }
+}
+
+/** Removes the fallback provider and its key. */
+export async function clearFallback(): Promise<ActionResult> {
+  const result = await attempt(() =>
+    api("/api/ai-settings/fallback", { method: "DELETE" })
+  )
+  revalidatePath("/settings")
+  return result
+}

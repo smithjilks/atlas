@@ -1,8 +1,11 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { PageHeader } from "@/components/app/page-header"
 import { ClearModelButton } from "@/components/ai/clear-model-button"
+import { FallbackForm } from "@/components/ai/fallback-form"
+import { FastModelForm } from "@/components/ai/fast-model-form"
 import { GuardEventsTable } from "@/components/ai/guard-events-table"
 import { InstructionsForm } from "@/components/ai/instructions-form"
 import { InstructionsHistoryList } from "@/components/ai/instructions-history"
@@ -82,6 +85,40 @@ export default async function SettingsPage() {
             <ModelSettingsForm current={current} />
           </CardContent>
         </Card>
+        {current && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg text-heading">
+                Cost and reliability
+              </CardTitle>
+              <CardDescription>
+                Optional. A fast model answers simple lookups (&ldquo;What are
+                core hours?&rdquo;) for less; questions that need reasoning
+                still go to {current.model}. A fallback provider answers when{" "}
+                {providerInfo(current.provider).name} is down or rate limiting
+                your key. See what answers cost on the{" "}
+                <Link href="/usage" className="underline underline-offset-4">
+                  Usage
+                </Link>{" "}
+                page.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-8">
+              <FastModelForm current={current} />
+              <div className="flex flex-col gap-2">
+                <h3 className="font-bold text-heading">Fallback provider</h3>
+                <p className="text-sm text-muted-foreground">
+                  {current.fallbackProvider
+                    ? `If ${current.model} is unavailable, ${current.fallbackModel} on ${providerInfo(current.fallbackProvider).name} answers instead.`
+                    : "None: when the main model is unavailable, members see an error."}{" "}
+                  A rejected key or unknown model never falls back; fix those
+                  above.
+                </p>
+                <FallbackForm current={current} />
+              </div>
+            </CardContent>
+          </Card>
+        )}
         {current && (
           <Card>
             <CardHeader>
