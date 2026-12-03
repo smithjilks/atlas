@@ -95,6 +95,14 @@ you're replacing (`docker compose stop web`) and run that one on the host.
 
 To skip Neo4j, remove `graph` from `COMPOSE_PROFILES` in `.env`.
 
+For a workspace that wants no provider key, the `local-llm` profile runs Ollama on port 11434:
+`docker compose --profile local-llm up -d ollama`, then
+`docker compose exec ollama ollama pull llama3.2`, and choose Ollama in Settings with the address
+`http://ollama:11434`.
+
+`make load-test` runs a k6 load test of Ask through the gateway (after `make seed`); the
+`Load test` workflow runs the same on the whole stack, started by hand from the Actions tab.
+
 A Postgres volume created before change data capture was added lacks the Debezium role and
 publication: run `make cdc-setup` once (it is safe to repeat), after adding `POSTGRES_CDC_USER`
 and `POSTGRES_CDC_PASSWORD` from `.env.example` to `.env`.

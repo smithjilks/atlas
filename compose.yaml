@@ -105,6 +105,19 @@ services:
       start_period: 40s
       test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' || exit 1"]
 
+  # A local model server for workspaces that want no provider key: choose Ollama in Settings with
+  # the address http://ollama:11434, after `docker compose exec ollama ollama pull <model>`.
+  ollama:
+    image: ollama/ollama:0.40.19
+    profiles: ["local-llm"]
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      <<: *healthcheck-defaults
+      test: ["CMD", "ollama", "list"]
+
   kafka:
     image: apache/kafka:4.1.1
     environment:
@@ -313,6 +326,9 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+      # The semantic answer cache.
+      redis:
+        condition: service_healthy
       core:
         condition: service_healthy
     ports:
@@ -347,6 +363,9 @@ services:
         condition: service_completed_successfully
       qdrant:
         condition: service_healthy
+      # Indexing a document retires the workspace's cached answers there.
+      redis:
+        condition: service_healthy
       neo4j:
         condition: service_healthy
         required: false
@@ -372,6 +391,7 @@ volumes:
   model-cache:
   postgres-data:
   redis-data:
+  ollama-models:
   qdrant-data:
   neo4j-data:
   kafka-data:

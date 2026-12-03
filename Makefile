@@ -11,7 +11,7 @@ JAVA_SERVICES := $(patsubst %/pom.xml,%,$(wildcard gateway/pom.xml core/pom.xml)
 HAS_WEB       := $(wildcard web/package.json)
 
 .PHONY: help env up infra down clean cdc-setup agent-setup connector ps logs seed test lint fmt \
-        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-graph eval-review eval-check \
+        test-python lint-python fmt-python eval eval-all eval-baseline eval-retrieval eval-costs eval-graph eval-review eval-check load-test \
         test-java lint-java fmt-java \
         test-web lint-web fmt-web
 
@@ -99,6 +99,14 @@ eval-baseline: ## Score the CI sample and save it as the baseline the gate compa
 
 eval-retrieval: ## Measure retrieval alone, free (no model calls); s="graph=true" q=multi-hop|all
 	uv run --directory eval atlas-eval retrieval --questions $(or $(q),golden) $(foreach x,$(s),--set $(x))
+
+eval-costs: ## Cost per question and latency with and without the answer cache and fast model, free (needs Redis)
+	uv run --directory eval atlas-eval costs --asks $(or $(asks),300) --json reports/cost-latency.json
+
+load-test: ## Load-test Ask through the gateway with k6 (needs the stack and `make seed`); vus=20 duration=2m
+	docker run --rm -i --network host -e VUS=$(or $(vus),20) -e DURATION=$(or $(duration),2m) \
+		-e ATLAS_GATEWAY_URL=$${ATLAS_GATEWAY_URL:-http://localhost:8080} -e STAND_IN_URL \
+		grafana/k6:2.4.0 run - < infra/load/ask.js
 
 eval-graph: ## Extract entities for corpus chunks with no saved extraction (needs ANTHROPIC_API_KEY)
 	uv run --directory eval atlas-eval graph

@@ -1,0 +1,74 @@
+# A k6 load test of Ask through the gateway, on the whole stack in Docker. Manual only: it builds
+# every image and downloads the models, which takes a while. Answers come from the stand-in model,
+# so a run costs nothing beyond the runner's minutes.
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: Virtual users
+        default: "20"
+      duration:
+        description: How long to run (k6 duration, e.g. 2m)
+        default: 2m
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Start the stack
+        run: |
+          cp .env.example .env
+          # Load the AI service, not just the rate limiter: every virtual user is the seed user.
+          {
+            echo ATLAS_QUERY_RATE_PER_SECOND=100
+            echo ATLAS_QUERY_BURST=200
+            echo ATLAS_WORKSPACE_QUERY_RATE_PER_SECOND=100
+            echo ATLAS_WORKSPACE_QUERY_BURST=200
+          } >> .env
+          docker compose up -d --build --wait
+
+      - name: Start the stand-in model
+        working-directory: ai-service
+        run: |
+          uv sync --frozen
+          nohup uv run python -m tests.fake_model --host 0.0.0.0 --port 11436 > fake-model.log 2>&1 &
+
+      - name: Seed the sample workspaces
+        run: make seed
+
+      - name: Run k6
+        env:
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+          # The seed workspace answers with the stand-in model (k6's setup chooses it).
+          STAND_IN_URL: http://host.docker.internal:11436
+        run: |
+          docker run --rm -i --network host -e VUS -e DURATION -e STAND_IN_URL -v "$PWD:/out" \
+            grafana/k6:2.4.0 run --summary-export=/out/summary.json - < infra/load/ask.js | tee k6.txt
+          {
+            echo '### Load test'
+            echo '```'
+            sed -n '/checks/,$p' k6.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 200 gateway ai-service core
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: load-test
+          path: |
+            k6.txt
+            summary.json
