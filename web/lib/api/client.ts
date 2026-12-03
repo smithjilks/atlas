@@ -4,6 +4,7 @@ import { readToken } from "@/lib/auth/session-cookie"
 
 import { ApiError } from "./errors"
 import { GATEWAY_URL } from "./gateway"
+import { traceHeaders } from "./trace-headers"
 
 type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -21,7 +22,10 @@ export async function api<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" }
+  const headers: Record<string, string> = {
+    ...traceHeaders(),
+    Accept: "application/json",
+  }
   const multipart = options.body instanceof FormData
   if (options.body !== undefined && !multipart) {
     headers["Content-Type"] = "application/json"

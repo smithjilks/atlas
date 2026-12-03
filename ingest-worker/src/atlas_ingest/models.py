@@ -15,6 +15,8 @@ import anthropic
 import httpx
 import openai
 
+from atlas_ingest import telemetry
+
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 
@@ -104,10 +106,16 @@ class AnthropicTextModel:
 
 class OpenAICompatibleTextModel:
     def __init__(
-        self, client: openai.OpenAI, model: str, max_tokens: int, newer_token_limit: bool
+        self,
+        client: openai.OpenAI,
+        model: str,
+        max_tokens: int,
+        newer_token_limit: bool,
+        provider: str = "openai",
     ) -> None:
         self._client = client
         self._model = model
+        self._provider = provider
         # OpenAI's current models take max_completion_tokens; DeepSeek and Ollama take max_tokens.
         self._limit = (
             {"max_completion_tokens": max_tokens}
@@ -117,14 +125,22 @@ class OpenAICompatibleTextModel:
 
     def complete(self, system: str, prompt: str) -> str:
         try:
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
-                ],
-                **self._limit,
-            )
+            with telemetry.generation(self._provider, self._model) as span:
+                response = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": prompt},
+                    ],
+                    **self._limit,
+                )
+                usage = response.usage
+                telemetry.usage(
+                    span,
+                    response.model,
+                    usage.prompt_tokens if usage else None,
+                    usage.completion_tokens if usage else None,
+                )
         except (
             openai.AuthenticationError,
             openai.PermissionDeniedError,
@@ -152,15 +168,21 @@ class TextModelFactory:
                 return AnthropicTextModel(client, access.model, self._max_tokens)
             case Provider.OPENAI:
                 client = openai.OpenAI(api_key=_key(access), base_url=OPENAI_BASE_URL, **options)
-                return OpenAICompatibleTextModel(client, access.model, self._max_tokens, True)
+                return OpenAICompatibleTextModel(
+                    client, access.model, self._max_tokens, True, "openai"
+                )
             case Provider.DEEPSEEK:
                 client = openai.OpenAI(api_key=_key(access), base_url=DEEPSEEK_BASE_URL, **options)
-                return OpenAICompatibleTextModel(client, access.model, self._max_tokens, False)
+                return OpenAICompatibleTextModel(
+                    client, access.model, self._max_tokens, False, "deepseek"
+                )
             case Provider.OLLAMA:
                 client = openai.OpenAI(
                     api_key="ollama", base_url=self._ollama_url(access.base_url), **options
                 )
-                return OpenAICompatibleTextModel(client, access.model, self._max_tokens, False)
+                return OpenAICompatibleTextModel(
+                    client, access.model, self._max_tokens, False, "ollama"
+                )
 
     def _ollama_url(self, base_url: str | None) -> str:
         # The worker calls this address, so an open list would let a workspace admin reach any

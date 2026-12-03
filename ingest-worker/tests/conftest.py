@@ -1,3 +1,4 @@
+import os
 import socket
 import time
 from collections.abc import Iterator
@@ -7,6 +8,10 @@ from pathlib import Path
 import pytest
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import HttpWaitStrategy, LogMessageWaitStrategy
+
+# Tests install their own tracer provider; a developer's .env turning tracing on mustn't send
+# spans anywhere. Environment variables win over .env.
+os.environ["ATLAS_TRACING_ENABLED"] = "false"
 
 KAFKA_IMAGE = "apache/kafka:4.1.1"
 

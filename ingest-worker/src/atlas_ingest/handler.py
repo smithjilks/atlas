@@ -4,8 +4,11 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
+from atlas_ingest import telemetry
 from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.events import DocumentStatusChanged, DocumentUploaded, Envelope
 from atlas_ingest.ingestion import DocumentIngestion
@@ -52,12 +55,26 @@ class UploadHandler:
         self._dead_letters = dead_letters
 
     def __call__(self, envelope: Envelope) -> None:
+        with telemetry.span(
+            "process document event",
+            SpanKind.CONSUMER,
+            **{
+                "messaging.system": "kafka",
+                "messaging.message.id": str(envelope.event_id),
+            },
+        ):
+            self._handle(envelope)
+
+    def _handle(self, envelope: Envelope) -> None:
         try:
             event = DocumentUploaded.model_validate_json(envelope.payload)
         except ValidationError as error:
             logger.error("Event %s doesn't match the contract; dead-lettered", envelope.event_id)
             self._dead_letters.send(envelope, error)
             return
+        current = trace.get_current_span()
+        current.set_attribute("atlas.document.id", str(event.document_id))
+        current.set_attribute("atlas.tenant.id", str(event.tenant_id))
         if self._ledger.is_processed(event.document_id, event.content_hash):
             logger.info("Document %s already processed; skipping", event.document_id)
             return

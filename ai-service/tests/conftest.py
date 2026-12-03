@@ -1,3 +1,4 @@
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -5,6 +6,10 @@ from pathlib import Path
 import httpx2 as httpx
 import pytest
 from testcontainers.core.container import DockerContainer
+
+# Tests install their own tracer provider; a developer's .env turning tracing on mustn't send
+# spans anywhere. Environment variables win over .env.
+os.environ["ATLAS_TRACING_ENABLED"] = "false"
 
 QDRANT_IMAGE = "qdrant/qdrant:v1.20.2"
 CONSUL_IMAGE = "hashicorp/consul:1.22.7"

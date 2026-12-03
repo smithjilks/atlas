@@ -3,6 +3,7 @@ import "server-only"
 import { readToken } from "@/lib/auth/session-cookie"
 
 import { GATEWAY_URL } from "./gateway"
+import { traceHeaders } from "./trace-headers"
 
 /**
  * Posts to the gateway with the signed-in member's token and passes its server-sent events
@@ -25,6 +26,7 @@ export async function proxyEventStream(
     upstream = await fetch(`${GATEWAY_URL}${path}`, {
       method: "POST",
       headers: {
+        ...traceHeaders(),
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "text/event-stream",

@@ -7,8 +7,10 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
+from opentelemetry import trace
 from starlette.concurrency import run_in_threadpool
 
+from atlas_ai import telemetry
 from atlas_ai.auth import Caller
 from atlas_ai.cache import AnswerCache, CachedAnswer
 from atlas_ai.citations import Citation, cite
@@ -146,14 +148,19 @@ class QuestionAnswering:
         access = self._settings.for_caller(caller.token)
         # Injections are refused here (GuardBlockedError); personal data is masked before the
         # question goes to the provider.
-        for_model = self._guard.check_question(caller, question) if self._guard else question
+        with telemetry.span("guard question"):
+            for_model = self._guard.check_question(caller, question) if self._guard else question
         standalone = for_model
         if conversation_id and self._conversations:
             history = self._conversations.history(caller.token, conversation_id)
             # Rewriting a follow-up is a small job: the fast model does it if there is one.
             rewriter = routed_model(self._models, access, "fast")
             standalone = standalone_question(rewriter, history, for_model)
-        cached = self._cache.lookup(caller.tenant_id, access, standalone) if self._cache else None
+        with telemetry.span("answer cache lookup") as lookup:
+            cached = (
+                self._cache.lookup(caller.tenant_id, access, standalone) if self._cache else None
+            )
+            lookup.set_attribute("atlas.cache.hit", cached is not None)
         if cached:
             return PreparedQuestion(
                 caller,
@@ -168,10 +175,18 @@ class QuestionAnswering:
                 cached,
             )
         retrieving = time.perf_counter()
-        passages = self._retriever.retrieve(caller.tenant_id, standalone)
+        with telemetry.span("retrieve") as retrieval:
+            passages = self._retriever.retrieve(caller.tenant_id, standalone)
+            retrieval.set_attribute("atlas.passages", len(passages))
         if self._guard:
-            passages = self._guard.screen_passages(caller.tenant_id, passages).kept
+            with telemetry.span("guard passages") as screening:
+                screened = self._guard.screen_passages(caller.tenant_id, passages)
+                screening.set_attribute(
+                    "atlas.passages.withheld", len(passages) - len(screened.kept)
+                )
+                passages = screened.kept
         route = self._router.route(standalone) if self._router and access.fast_model else "main"
+        trace.get_current_span().set_attribute("atlas.route", route)
         return PreparedQuestion(
             caller,
             question,
@@ -238,7 +253,8 @@ class QuestionAnswering:
         if not self._guard:
             answer = Answer(cited.text, cited.citations, completion.model, provider)
         else:
-            reviewed = self._guard.review_answer(prepared.caller, cited.text, prepared.passages)
+            with telemetry.span("guard answer"):
+                reviewed = self._guard.review_answer(prepared.caller, cited.text, prepared.passages)
             citations = [] if reviewed.leaked else cited.citations
             answer = Answer(
                 reviewed.text, citations, completion.model, provider, reviewed.grounding

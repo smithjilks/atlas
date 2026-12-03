@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from starlette.concurrency import run_in_threadpool
 
+from atlas_ai import telemetry
 from atlas_ai.agent import mcp_server
 from atlas_ai.agent.runs import (
     Activity,
@@ -218,6 +219,16 @@ def create_app(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     state: dict = {"answering": answering, "verifier": verifier, "assistant": assistant}
+    tracing = (
+        telemetry.configure(
+            settings.service_name,
+            settings.environment,
+            settings.otlp_traces_endpoint,
+            settings.langfuse,
+        )
+        if settings.tracing_enabled
+        else None
+    )
     mcp = mcp_server.build(
         lambda: state["verifier"],
         lambda: assistant_for().toolbox,
@@ -256,8 +267,19 @@ def create_app(
                 registration.deregister()
             if state["assistant"] is not None:
                 state["assistant"].close()
+            if tracing is not None:
+                tracing.shutdown()
 
-    app = FastAPI(title="Atlas AI service", lifespan=lifespan)
+    app = FastAPI(
+        title="Atlas AI service",
+        lifespan=lifespan,
+        # A server span per request; not for health checks (Consul and probes poll them), and
+        # without FastAPI's spans for each dependency and serialisation step.
+        telemetry={
+            "exclude": lambda scope: scope.get("path") == "/health",
+            "operation_spans": False,
+        },
+    )
 
     def caller(authorization: Annotated[str | None, Header()] = None) -> Caller:
         return state["verifier"].verify(authorization)
