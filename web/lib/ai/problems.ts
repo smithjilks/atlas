@@ -8,6 +8,7 @@ export type AskProblem =
   | "refused"
   | "invalid"
   | "not_found"
+  | "blocked"
   | "failed"
 
 /** Problems only an admin can fix in Settings. */
@@ -58,6 +59,13 @@ export function describeProblem(
       return {
         problem: "unavailable",
         message: "Atlas couldn't reach the model provider. Try again shortly.",
+      }
+    case "blocked_by_guard":
+      return {
+        problem: "blocked",
+        message:
+          detail ??
+          "This looks like an attempt to change how Atlas works, so it wasn't answered.",
       }
     case "conversation_not_found":
       return {

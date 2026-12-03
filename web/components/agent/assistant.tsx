@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react"
 import { AnswerText } from "@/components/ai/answer-text"
 import { NeedsModel } from "@/components/ai/chat"
 import { CitationList } from "@/components/ai/citation-chip"
+import { GroundingNote } from "@/components/ai/grounding-note"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -371,6 +372,7 @@ function Answer({ answer }: { answer: AgentAnswer }) {
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <AnswerText text={answer.answer} citations={answer.citations} />
       <CitationList citations={answer.citations} />
+      <GroundingNote grounding={answer.grounding} />
       <p className="text-xs text-muted-foreground">
         {answer.steps} step{answer.steps === 1 ? "" : "s"} ·{" "}
         {answer.tokens.toLocaleString()} tokens

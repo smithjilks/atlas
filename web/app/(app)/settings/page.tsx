@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 
 import { PageHeader } from "@/components/app/page-header"
 import { ClearModelButton } from "@/components/ai/clear-model-button"
+import { GuardEventsTable } from "@/components/ai/guard-events-table"
 import { ModelSettingsForm } from "@/components/ai/model-settings-form"
 import { ProviderLogo } from "@/components/ai/provider-logo"
 import { SearchKeyForm } from "@/components/ai/search-key-form"
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui/card"
 import { providerInfo } from "@/lib/ai/providers"
 import { api } from "@/lib/api/client"
-import type { AiSettings } from "@/lib/api/types"
+import type { AiSettings, GuardEvent } from "@/lib/api/types"
 import { can, requireTenantSession } from "@/lib/auth/session"
 
 export const metadata: Metadata = { title: "Settings · Atlas" }
@@ -27,8 +28,11 @@ export default async function SettingsPage() {
     redirect("/")
   }
   // 204 when the workspace hasn't chosen a model yet.
-  const current =
-    (await api<AiSettings | undefined>("/api/ai-settings")) ?? null
+  const [settings, guardEvents] = await Promise.all([
+    api<AiSettings | undefined>("/api/ai-settings"),
+    api<GuardEvent[]>("/api/guard-events"),
+  ])
+  const current = settings ?? null
   return (
     <>
       <PageHeader title="Settings" />
@@ -82,6 +86,21 @@ export default async function SettingsPage() {
             </CardContent>
           </Card>
         )}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg text-heading">
+              Blocked requests
+            </CardTitle>
+            <CardDescription>
+              Questions Atlas refused as attempts to change how it works, and
+              document excerpts or web results it kept from the model because
+              they carried instructions. The latest 100.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <GuardEventsTable events={guardEvents} />
+          </CardContent>
+        </Card>
       </div>
     </>
   )

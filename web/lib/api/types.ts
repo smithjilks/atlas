@@ -100,11 +100,20 @@ export type Citation = {
   snippet: string
 }
 
+/** How well an answer's cited sentences are supported by their sources (null: not checked). */
+export type Grounding = {
+  checked: number
+  supported: number
+  unsupported: string[]
+  contradicted: string[]
+}
+
 export type QueryAnswer = {
   answer: string
   citations: Citation[]
   model: string | null
   provider: AiProvider | null
+  grounding?: Grounding | null
 }
 
 export type ConversationSummary = {
@@ -145,6 +154,7 @@ export type AgentAnswer = {
   stopped: "step_limit" | "token_budget" | null
   steps: number
   tokens: number
+  grounding?: Grounding | null
 }
 
 /** A ticket in the mock Jira the assistant files into. */
@@ -153,5 +163,17 @@ export type AgentTicket = {
   summary: string
   description: string
   priority: "Low" | "Medium" | "High"
+  createdAt: string
+}
+
+/** Something the guardrails stopped, for admins. */
+export type GuardEvent = {
+  id: string
+  userId: string | null
+  stage: "question" | "excerpt" | "web" | "answer"
+  action: "blocked" | "withheld"
+  layer: "rules" | "classifier" | "policy"
+  reason: string
+  sample: string
   createdAt: string
 }
