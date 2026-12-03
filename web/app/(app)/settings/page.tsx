@@ -4,6 +4,8 @@ import { redirect } from "next/navigation"
 import { PageHeader } from "@/components/app/page-header"
 import { ClearModelButton } from "@/components/ai/clear-model-button"
 import { GuardEventsTable } from "@/components/ai/guard-events-table"
+import { InstructionsForm } from "@/components/ai/instructions-form"
+import { InstructionsHistoryList } from "@/components/ai/instructions-history"
 import { ModelSettingsForm } from "@/components/ai/model-settings-form"
 import { ProviderLogo } from "@/components/ai/provider-logo"
 import { SearchKeyForm } from "@/components/ai/search-key-form"
@@ -17,7 +19,11 @@ import {
 } from "@/components/ui/card"
 import { providerInfo } from "@/lib/ai/providers"
 import { api } from "@/lib/api/client"
-import type { AiSettings, GuardEvent } from "@/lib/api/types"
+import type {
+  AiSettings,
+  GuardEvent,
+  InstructionsHistory,
+} from "@/lib/api/types"
 import { can, requireTenantSession } from "@/lib/auth/session"
 
 export const metadata: Metadata = { title: "Settings · Atlas" }
@@ -28,11 +34,16 @@ export default async function SettingsPage() {
     redirect("/")
   }
   // 204 when the workspace hasn't chosen a model yet.
-  const [settings, guardEvents] = await Promise.all([
+  const [settings, guardEvents, instructions] = await Promise.all([
     api<AiSettings | undefined>("/api/ai-settings"),
     api<GuardEvent[]>("/api/guard-events"),
+    api<InstructionsHistory>("/api/answer-instructions"),
   ])
   const current = settings ?? null
+  const startFrom =
+    instructions.versions.find((v) => v.id === instructions.activeId) ??
+    instructions.versions[0] ??
+    null
   return (
     <>
       <PageHeader title="Settings" />
@@ -86,6 +97,25 @@ export default async function SettingsPage() {
             </CardContent>
           </Card>
         )}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg text-heading">
+              Answer instructions
+            </CardTitle>
+            <CardDescription>
+              Optional. Tell Atlas how to answer in this workspace: who it
+              speaks for, its tone, and how answers are laid out. Each save is a
+              new version; you choose which one answers use, and can go back to
+              an earlier one at any time.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-6">
+            <InstructionsForm start={startFrom} />
+            {instructions.versions.length > 0 && (
+              <InstructionsHistoryList history={instructions} />
+            )}
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle className="text-lg text-heading">
