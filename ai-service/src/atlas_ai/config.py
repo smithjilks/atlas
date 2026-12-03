@@ -1,9 +1,13 @@
 """Service configuration, read from environment variables (twelve-factor)."""
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from atlas_ai.telemetry import LangfuseSettings
 
 
 def _shared(name: str) -> AliasChoices:
@@ -137,6 +141,26 @@ class Settings(BaseSettings):
     # this machine's outbound address (like Spring Cloud Consul), since Consul runs in Docker.
     advertise_host: str | None = None
     instance_id: str | None = None
+
+    # Traces (see telemetry.py): off unless enabled; then sent over OTLP/HTTP to the endpoint,
+    # and to Langfuse as well when its keys are set.
+    tracing_enabled: bool = Field(False, validation_alias=_shared("ATLAS_TRACING_ENABLED"))
+    otlp_traces_endpoint: str | None = Field(
+        None, validation_alias=_shared("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    )
+    langfuse_host: str = Field("", validation_alias=_shared("LANGFUSE_HOST"))
+    langfuse_public_key: str = Field("", validation_alias=_shared("LANGFUSE_PUBLIC_KEY"))
+    langfuse_secret_key: str = Field("", validation_alias=_shared("LANGFUSE_SECRET_KEY"))
+
+    @property
+    def langfuse(self) -> "LangfuseSettings | None":
+        from atlas_ai.telemetry import LangfuseSettings
+
+        if not (self.langfuse_host and self.langfuse_public_key and self.langfuse_secret_key):
+            return None
+        return LangfuseSettings(
+            self.langfuse_host, self.langfuse_public_key, self.langfuse_secret_key
+        )
 
     @property
     def jwks_url(self) -> str:

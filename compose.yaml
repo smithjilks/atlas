@@ -1,6 +1,7 @@
 # Atlas for local development: the infrastructure and the applications built from this repo.
 # All config comes from .env (copy .env.example). Ports bind to 127.0.0.1 only.
-# Profiles: "graph" adds Neo4j. COMPOSE_PROFILES in .env controls what `make up` starts.
+# Profiles: "graph" adds Neo4j; "observability" adds Jaeger (traces).
+# COMPOSE_PROFILES in .env controls what `make up` starts.
 # `make up` builds the application images and starts everything; `make infra` starts only the
 # infrastructure, for running an application on the host while working on it.
 
@@ -30,6 +31,9 @@ x-app-environment: &app-environment
   MAIL_PORT: "1025"
   # Register with Consul by container address, which Consul and the gateway can reach.
   SPRING_CLOUD_CONSUL_DISCOVERY_PREFER_IP_ADDRESS: "true"
+  # Traces (ATLAS_TRACING_ENABLED in .env) go to Jaeger.
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+
 
 # Spring Boot health over plain bash: the JRE image has no curl.
 x-spring-health: &spring-health
@@ -267,6 +271,17 @@ services:
       <<: *healthcheck-defaults
       test: ["CMD", "/mailpit", "readyz"]
 
+  # --- Observability (profile "observability") ---
+
+  # Traces from every service, over OTLP/HTTP (4318), kept in memory; UI on JAEGER_UI_PORT.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+      - "127.0.0.1:${OTLP_HTTP_PORT:-4318}:4318"
+
+
   core:
     build: core
     image: atlas-core:dev
@@ -382,6 +397,8 @@ services:
     image: atlas-web:dev
     environment:
       ATLAS_GATEWAY_URL: http://gateway:8080
+      ATLAS_TRACING_ENABLED: ${ATLAS_TRACING_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
     depends_on:
       gateway:
         condition: service_healthy

@@ -111,6 +111,21 @@ class Settings(BaseSettings):
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
 
+    # Traces (see telemetry.py): off unless enabled; then sent over OTLP/HTTP to the endpoint,
+    # and to Langfuse as well when its keys are set.
+    tracing_enabled: bool = Field(False, validation_alias=_shared("ATLAS_TRACING_ENABLED"))
+    otlp_traces_endpoint: str | None = Field(
+        None, validation_alias=_shared("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+    )
+    langfuse_host: str = Field("", validation_alias=_shared("LANGFUSE_HOST"))
+    langfuse_public_key: str = Field("", validation_alias=_shared("LANGFUSE_PUBLIC_KEY"))
+    langfuse_secret_key: str = Field("", validation_alias=_shared("LANGFUSE_SECRET_KEY"))
+
+    @property
+    def langfuse(self) -> tuple[str, str, str] | None:
+        keys = (self.langfuse_host, self.langfuse_public_key, self.langfuse_secret_key)
+        return keys if all(keys) else None
+
     # Docling. OCR reads text from scanned pages; it is slow, so it is off unless needed.
     parse_ocr: bool = False
 

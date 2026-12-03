@@ -3,6 +3,7 @@ and (when a graph is configured) extract its entities."""
 
 import logging
 
+from atlas_ingest import telemetry
 from atlas_ingest.chunking import Tokenizer, chunk
 from atlas_ingest.embeddings import SparseEncoder
 from atlas_ingest.events import DocumentUploaded
@@ -59,13 +60,17 @@ class DocumentIndexing:
         }
         self._sections.replace(document, chunked.sections)
         for target in self._targets.targets():
-            vectors = [
-                ChunkVectors(dense, terms)
-                for dense, terms in zip(target.embedder.embed_documents(texts), sparse, strict=True)
-            ]
-            target.index.replace(document, chunked.chunks, vectors, parents)
+            with telemetry.span("embed and store"):
+                vectors = [
+                    ChunkVectors(dense, terms)
+                    for dense, terms in zip(
+                        target.embedder.embed_documents(texts), sparse, strict=True
+                    )
+                ]
+                target.index.replace(document, chunked.chunks, vectors, parents)
         if self._graph is not None:
-            self._graph.index(document, chunked.chunks)
+            with telemetry.span("extract entities"):
+                self._graph.index(document, chunked.chunks)
         logger.info(
             "Indexed document %s: %d sections, %d chunks",
             event.document_id,

@@ -1,6 +1,7 @@
 """Calling a workspace's chosen model. Anthropic through its own SDK; OpenAI, DeepSeek and Ollama
 through the OpenAI-compatible chat API each of them serves, at their own base URLs."""
 
+import asyncio
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -10,7 +11,7 @@ from urllib.parse import urlsplit
 import anthropic
 import openai
 
-from atlas_ai import tooling
+from atlas_ai import telemetry, tooling
 from atlas_ai.model_access import ModelAccess, Provider
 from atlas_ai.tooling import Reply, ToolCall, ToolSpec, Transcript
 
@@ -207,14 +208,21 @@ class OpenAICompatibleChatModel:
         )
 
     def complete(self, system: str, messages: Sequence[Message]) -> Completion:
+        span = self._generation()
         try:
             response = self._client.chat.completions.create(**self._request(system, messages))
         except openai.APIError as error:
+            span.fail(error)
             raise self._failure(error) from error
+        usage = response.usage
+        span.finish(
+            response.model,
+            usage.prompt_tokens if usage else None,
+            usage.completion_tokens if usage else None,
+        )
         choice = response.choices[0] if response.choices else None
         if choice is None or choice.finish_reason == "content_filter":
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
-        usage = response.usage
         return Completion(
             choice.message.content or "",
             response.model,
@@ -227,6 +235,7 @@ class OpenAICompatibleChatModel:
     ) -> AsyncIterator[TextDelta | Completion]:
         parts: list[str] = []
         model, finish, usage = self._model, None, None
+        span = self._generation()
         try:
             stream = await self._async_client().chat.completions.create(
                 **self._request(system, messages),
@@ -245,7 +254,19 @@ class OpenAICompatibleChatModel:
                         parts.append(choice.delta.content)
                         yield TextDelta(choice.delta.content)
         except openai.APIError as error:
+            span.fail(error)
             raise self._failure(error) from error
+        except (GeneratorExit, asyncio.CancelledError):
+            span.stop()
+            raise
+        except Exception as error:
+            span.fail(error)
+            raise
+        span.finish(
+            model,
+            usage.prompt_tokens if usage else None,
+            usage.completion_tokens if usage else None,
+        )
         if finish == "content_filter":
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
         yield Completion(
@@ -256,6 +277,7 @@ class OpenAICompatibleChatModel:
         )
 
     def respond(self, system: str, transcript: Transcript, tools: Sequence[ToolSpec]) -> Reply:
+        span = self._generation()
         try:
             response = self._client.chat.completions.create(
                 model=self._model,
@@ -264,11 +286,17 @@ class OpenAICompatibleChatModel:
                 **self._limit,
             )
         except openai.APIError as error:
+            span.fail(error)
             raise self._failure(error) from error
+        usage = response.usage
+        span.finish(
+            response.model,
+            usage.prompt_tokens if usage else None,
+            usage.completion_tokens if usage else None,
+        )
         choice = response.choices[0] if response.choices else None
         if choice is None or choice.finish_reason == "content_filter":
             raise ModelError(Failure.REFUSED, "The model declined to answer this question")
-        usage = response.usage
         return Reply(
             choice.message.content or "",
             tuple(_openai_call(c) for c in choice.message.tool_calls or ()),
@@ -291,6 +319,9 @@ class OpenAICompatibleChatModel:
         if self._async is None:
             self._async = openai.AsyncOpenAI(**self._client_options)
         return self._async
+
+    def _generation(self) -> telemetry.Generation:
+        return telemetry.generation(self._name.lower(), self._model)
 
     def _failure(self, error: openai.APIError) -> ModelError:
         name = self._name

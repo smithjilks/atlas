@@ -6,6 +6,7 @@ import signal
 from neo4j import GraphDatabase
 from qdrant_client import QdrantClient
 
+from atlas_ingest import telemetry
 from atlas_ingest.config import Settings, get_settings
 from atlas_ingest.dead_letters import DeadLetters
 from atlas_ingest.dispatch import EventDispatcher
@@ -113,6 +114,16 @@ def main(settings: Settings | None = None) -> None:
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     logger.info("%s started (environment=%s)", settings.service_name, settings.environment)
+    tracing = (
+        telemetry.configure(
+            settings.service_name,
+            settings.environment,
+            settings.otlp_traces_endpoint,
+            settings.langfuse,
+        )
+        if settings.tracing_enabled
+        else None
+    )
     migrate(settings.migrations_url)
     ledger = PostgresLedger(settings.database_conninfo)
     sections = PostgresSectionStore(settings.database_conninfo)
@@ -125,6 +136,8 @@ def main(settings: Settings | None = None) -> None:
     finally:
         ledger.close()
         sections.close()
+        if tracing is not None:
+            tracing.shutdown()
 
 
 if __name__ == "__main__":

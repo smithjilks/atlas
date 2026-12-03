@@ -4,6 +4,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 
+from atlas_ingest import telemetry
 from atlas_ingest.corpus import CorpusVersions
 from atlas_ingest.events import DocumentUploaded
 from atlas_ingest.indexing import DocumentIndexing
@@ -54,7 +55,9 @@ class DocumentIngestion:
             raise UnparseableDocumentError(
                 f"{event.storage_key}: stored bytes don't match the uploaded file's hash"
             )
-        parsed = self._parser.parse(event.filename, data)
+        with telemetry.span("parse", **{"atlas.document.bytes": len(data)}) as parsing:
+            parsed = self._parser.parse(event.filename, data)
+            parsing.set_attribute("atlas.document.pages", parsed.page_count)
         key = parsed_key(event)
         self._store.put(key, parsed.docling_json, "application/json")
         logger.info(
@@ -63,7 +66,9 @@ class DocumentIngestion:
             parsed.page_count,
             parsed.text_length,
         )
-        chunks = self._indexing.index(event, parsed) if self._indexing else 0
+        with telemetry.span("index") as indexing:
+            chunks = self._indexing.index(event, parsed) if self._indexing else 0
+            indexing.set_attribute("atlas.chunks", chunks)
         if self._indexing and self._corpus:
             # Answers cached before this document was searchable may now be wrong or incomplete.
             self._corpus.bump(event.tenant_id)

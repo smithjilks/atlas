@@ -102,3 +102,15 @@ management:
     health:
       probes:
         enabled: true
+  # Traces, exported over OTLP when ATLAS_TRACING_ENABLED is true (Jaeger in the "observability"
+  # compose profile, or a collector in Kubernetes). Trace ids are in every log line either way.
+  tracing:
+    sampling:
+      probability: ${ATLAS_TRACING_SAMPLING:1.0}
+    export:
+      enabled: ${ATLAS_TRACING_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
