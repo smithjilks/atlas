@@ -41,7 +41,8 @@ flowchart LR
 | `gateway/` | Spring Cloud Gateway (reactive), Spring Security | Edge: JWT validation, per-tenant rate limits, routing, streaming. No database |
 | `core/` | Spring Boot (MVC + JPA), Spring Modulith, Liquibase | Users, tenants, login, document uploads, outbox, conversations |
 | `ai-service/` | Python, FastAPI | All AI logic: retrieval, prompting, generation, agents, guardrails |
-| `ingest-worker/` | Python | Consumes document events, then parses, chunks, embeds and indexes |
+| `ingest-worker/` | Python | Consumes document events, then parses, chunks, embeds and indexes; reindexes blue-green |
+| `train/` | Python, sentence-transformers | Fine-tunes the embedding model on the company's documents |
 | `infra/` | Docker Compose (dev), Helm (Kubernetes) | Infrastructure as code |
 
 The design keeps responsibilities apart: the gateway only handles cross-cutting edge
@@ -115,6 +116,9 @@ atlas/
 ├── core/             Spring Boot business API (modular monolith)
 ├── ai-service/       FastAPI AI service
 ├── ingest-worker/    Python ingestion worker
+├── eval/             Golden set, evaluation harness and benchmarks
+├── train/            Embedding model fine-tuning
+├── models/           Fine-tuned models (built locally, not committed)
 ├── web/              Next.js front end
 ├── infra/            Kubernetes / Helm (later)
 ├── docs/adr/         Architecture decision records
